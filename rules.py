@@ -399,8 +399,7 @@ def check_career_end_despite_paused(ctx: Context) -> list[Finding]:
             Finding(
                 "career_end_despite_paused",
                 LOW,
-                f"Career end date is given, but status='{ctx.get('status')}' "
-                "(paused).",
+                f"Career end date is given, but status='{ctx.get('status')}' (paused).",
                 params=["karriereende", "status"],
                 note=(
                     "If the career really ended, the status could likely be "
