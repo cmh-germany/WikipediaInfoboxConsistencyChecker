@@ -340,14 +340,30 @@ def check_career_end_despite_active(ctx):
     return []
 
 
+def _status_code(ctx: Context) -> str:
+    """The status as a lower-case single-letter code, with spelled-out
+    German words ("unbekannt", ...) mapped to their code, so a rule
+    doesn't miss a status just because it's written out."""
+    status = ctx.get("status").lower()
+    return STATUS_FULL_WORDS.get(status, status)
+
+
+def _final_status_hint(ctx: Context) -> str:
+    """The status a finished career most likely should have: 'v' when a
+    death date is given, so the hint doesn't contradict
+    check_death_date_with_non_deceased_status, otherwise 'z'."""
+    if ctx.get("sterbedatum"):
+        return "'v' (deceased)"
+    return "'z' (retired)"
+
+
 def check_career_end_with_unknown_status(ctx: Context) -> list[Finding]:
     """Flags a career end given while status is 'u' (unknown), spelled-out
     "unbekannt" included. Only 'u' is flagged: 'z', 'v' and 'g' can all
     legitimately go with a career end (a doping suspension can end a
     career), 'a' is check_career_end_despite_active's job, and empty or
     invalid statuses are missing data or check_invalid_status_code's job."""
-    status = ctx.get("status").lower()
-    if STATUS_FULL_WORDS.get(status, status) == "u" and ctx.get("karriereende"):
+    if _status_code(ctx) == "u" and ctx.get("karriereende"):
         return [
             Finding(
                 "career_end_with_unknown_status",
@@ -357,7 +373,7 @@ def check_career_end_with_unknown_status(ctx: Context) -> list[Finding]:
                 params=["karriereende", "status"],
                 note=(
                     "Since the career end is known, the status could likely "
-                    "be updated to 'z' (retired)."
+                    f"be updated to {_final_status_hint(ctx)}."
                 ),
             )
         ]
