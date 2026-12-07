@@ -198,6 +198,52 @@ def test_career_end_with_non_active_status_real_bolt_no_finding(bolt_params):
     assert "career_end_despite_active" not in finding_ids(findings)
 
 
+@pytest.mark.parametrize("status", ["u", "U", "unbekannt", "Unbekannt"])
+def test_career_end_with_unknown_status_is_flagged(status):
+    params = {"status": status, "karriereende": "2020-01-01"}
+    findings = check(params)
+    assert "career_end_with_unknown_status" in finding_ids(findings)
+    finding = finding_by_id(findings, "career_end_with_unknown_status")
+    # Low: usually just a status nobody updated after the career ended.
+    assert finding.severity == "low"
+    assert finding.params == ["karriereende", "status"]
+    assert "'z'" in finding.note
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        # Regression test for issue #35: Rose Jepkemboi Chesire has
+        # status=g (gesperrt) because a doping suspension ended her
+        # career -- a legitimate combination, not a stale status.
+        "g",
+        "z",
+        "v",
+        "gesperrt",
+        # Empty status is missing data, not a contradiction.
+        "",
+        # Invalid codes are already reported by invalid_status_code.
+        "X",
+    ],
+)
+def test_career_end_with_other_status_not_flagged_as_unknown(status):
+    params = {"status": status, "karriereende": "2020-01-01"}
+    assert "career_end_with_unknown_status" not in finding_ids(check(params))
+
+
+def test_unknown_status_without_career_end_no_finding():
+    assert "career_end_with_unknown_status" not in finding_ids(check({"status": "u"}))
+
+
+def test_career_end_with_active_status_not_also_flagged_as_unknown():
+    # status=a is career_end_despite_active's case; the unknown-status
+    # rule must not produce a second finding for the same input.
+    params = {"status": "a", "karriereende": "2020-01-01"}
+    ids = finding_ids(check(params))
+    assert "career_end_despite_active" in ids
+    assert "career_end_with_unknown_status" not in ids
+
+
 # ---------------------------------------------------------------------
 # nationalkader
 # ---------------------------------------------------------------------
