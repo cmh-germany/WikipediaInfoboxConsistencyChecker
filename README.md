@@ -634,6 +634,7 @@ flagged:
 | `career_end_before_birth_date` | very high | Career end before birth date |
 | `national_squad_before_birth` | very high | National squad year before birth |
 | `height_comma_format` / `weight_comma_format` | very high | Height/weight uses a comma instead of a plain number |
+| `update_date_in_future` | high | Update date in the future |
 | `status_deceased_without_death_date` | high | Deceased status without a death date |
 | `deceased_but_living_person_category` | high | Deceased but still in the living-people category |
 | `career_end_despite_active` | high | Career end given despite active status |

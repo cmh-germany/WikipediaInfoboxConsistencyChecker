@@ -577,6 +577,50 @@ def test_recent_update_real_mihambo_active_no_finding(mihambo_params):
     assert "update_outdated" not in finding_ids(findings)
 
 
+def test_update_date_in_future_is_flagged():
+    # TODAY + 2 days: beyond the one day of time-zone slack.
+    params = {"status": "a", "update": "3. August 2026"}
+    findings = check(params)
+    finding = finding_by_id(findings, "update_date_in_future")
+    # High, not very high: an impossible value, but only page metadata.
+    assert finding.severity == "high"
+    assert finding.params == ["update"]
+    # A future update must not also be reported as outdated.
+    assert "update_outdated" not in finding_ids(findings)
+
+
+def test_update_date_in_future_corrupted_real_value_is_flagged():
+    # Issue #32's real-world hit: parse_date still reads the date out of
+    # this visibly corrupted value, so the future date is caught.
+    params = {"update": "„9. Januar 2027´6“"}
+    assert "update_date_in_future" in finding_ids(check(params))
+
+
+@pytest.mark.parametrize("update", ["1. August 2026", "2026-08", "2026", "2015"])
+def test_update_date_today_or_past_no_finding(update):
+    # A partial date only counts as future if it lies entirely after
+    # TODAY, so the current month/year is not flagged.
+    assert "update_date_in_future" not in finding_ids(check({"update": update}))
+
+
+def test_update_date_tomorrow_is_tolerated_as_time_zone_slack():
+    # An update stamped with today's German date looks like tomorrow on
+    # a machine behind German time, so TODAY + 1 day is not flagged.
+    params = {"update": "2. August 2026"}
+    assert "update_date_in_future" not in finding_ids(check(params))
+
+
+def test_birth_date_tomorrow_still_flagged_without_slack():
+    # The update row's slack must not leak into the other future-date rows.
+    params = {"geburtstag": "2. August 2026"}
+    assert "birth_date_in_future" in finding_ids(check(params))
+
+
+def test_update_date_unparseable_no_finding():
+    params = {"update": "irgendwann"}
+    assert "update_date_in_future" not in finding_ids(check(params))
+
+
 # ---------------------------------------------------------------------
 # count_by_severity
 # ---------------------------------------------------------------------

@@ -8,7 +8,8 @@ with the rule IDs they emit) without touching existing rules.
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
+from typing import NamedTuple
 
 from parse import (
     date_range,
@@ -61,6 +62,7 @@ RULE_TITLES = {
     "death_date_before_birth_date": "Death date before birth date",
     "birth_date_in_future": "Birth date in the future",
     "death_date_in_future": "Death date in the future",
+    "update_date_in_future": "Update date in the future",
     "career_end_before_birth_date": "Career end before birth date",
     "career_end_despite_active": "Career end given despite active status",
     "career_end_with_unknown_status": "Career end given despite unknown status",
@@ -271,17 +273,34 @@ def check_deceased_but_living_person_category(ctx):
 # ---------------------------------------------------------------------
 
 
-# (rule_id, severity, field, label) rows for the two table-driven date
-# checks below; `label` starts the finding's message, so adding a field
-# is a one-row change.
+# (rule_id, severity, field, label[, slack_days]) rows for the two
+# table-driven date checks below; `label` starts the finding's message,
+# so adding a field is a one-row change.
 _DATE_BEFORE_BIRTH_CHECKS: tuple[tuple[str, str, str, str], ...] = (
     ("death_date_before_birth_date", VERY_HIGH, "sterbedatum", "Death date"),
     ("career_end_before_birth_date", VERY_HIGH, "karriereende", "Career end"),
 )
 
-_FUTURE_DATE_CHECKS: tuple[tuple[str, str, str, str], ...] = (
-    ("birth_date_in_future", VERY_HIGH, "geburtstag", "Birth date"),
-    ("death_date_in_future", VERY_HIGH, "sterbedatum", "Death date"),
+
+class _FutureDateCheck(NamedTuple):
+    """A _FUTURE_DATE_CHECKS row. `slack_days` tolerates dates up to that
+    many days after today, for fields where a "tomorrow" is just a
+    time-zone artifact rather than an error."""
+
+    rule_id: str
+    severity: str
+    field_name: str
+    label: str
+    slack_days: int = 0
+
+
+_FUTURE_DATE_CHECKS: tuple[_FutureDateCheck, ...] = (
+    _FutureDateCheck("birth_date_in_future", VERY_HIGH, "geburtstag", "Birth date"),
+    _FutureDateCheck("death_date_in_future", VERY_HIGH, "sterbedatum", "Death date"),
+    # Only page metadata, so high rather than very high. One day of slack:
+    # an update stamped with today's German date looks like tomorrow on a
+    # machine in a time zone behind Germany (_today uses the local date).
+    _FutureDateCheck("update_date_in_future", HIGH, "update", "Update date", 1),
 )
 
 
@@ -310,12 +329,13 @@ def check_dates_before_birth(ctx: Context) -> list[Finding]:
 
 def check_dates_in_future(ctx: Context) -> list[Finding]:
     """Flags each _FUTURE_DATE_CHECKS field whose date lies entirely
-    after today (ctx.today, if set, so tests are deterministic)."""
+    after today (ctx.today, if set, so tests are deterministic) plus the
+    row's slack_days."""
     today = _today(ctx)
     findings = []
-    for rule_id, severity, field_name, label in _FUTURE_DATE_CHECKS:
+    for rule_id, severity, field_name, label, slack_days in _FUTURE_DATE_CHECKS:
         value = date_range(parse_date(ctx.get(field_name)))
-        if value and value[0] > today:
+        if value and value[0] > today + timedelta(days=slack_days):
             findings.append(
                 Finding(
                     rule_id,
