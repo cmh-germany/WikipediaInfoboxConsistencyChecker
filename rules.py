@@ -64,6 +64,7 @@ RULE_TITLES = {
     "career_end_before_birth_date": "Career end before birth date",
     "career_end_despite_active": "Career end given despite active status",
     "career_end_with_unknown_status": "Career end given despite unknown status",
+    "career_end_despite_paused": "Career end given despite paused status",
     "implausible_age_at_death": "Implausible age at death",
     "national_squad_before_birth": "National squad year before birth",
     "national_squad_implausibly_young": "Implausibly young national squad start",
@@ -340,6 +341,18 @@ def check_career_end_despite_active(ctx):
     return []
 
 
+# How each status code relates to a given career end (karriereende):
+# * 'a' (active) contradicts it outright -> check_career_end_despite_active.
+# * 'u' (unknown) and 'p' (paused) don't fit a known career end -> the two
+#   low-severity checks below; usually just a status nobody updated.
+# * 'z' (retired), 'v' (deceased) and 'g' (suspended) are fine: a doping
+#   suspension can end a career too (e.g. Rose Jepkemboi Chesire, status=g).
+# * 'n' (not active) is fine as well: it says the athlete no longer
+#   competes, which is exactly what a career end means.
+# * Empty status is missing data, not a contradiction; invalid codes are
+#   already reported by check_invalid_status_code.
+
+
 def _status_code(ctx: Context) -> str:
     """The status as a lower-case single-letter code, with spelled-out
     German words ("unbekannt", ...) mapped to their code, so a rule
@@ -359,10 +372,7 @@ def _final_status_hint(ctx: Context) -> str:
 
 def check_career_end_with_unknown_status(ctx: Context) -> list[Finding]:
     """Flags a career end given while status is 'u' (unknown), spelled-out
-    "unbekannt" included. Only 'u' is flagged: 'z', 'v' and 'g' can all
-    legitimately go with a career end (a doping suspension can end a
-    career), 'a' is check_career_end_despite_active's job, and empty or
-    invalid statuses are missing data or check_invalid_status_code's job."""
+    "unbekannt" included; see the comment above for the other codes."""
     if _status_code(ctx) == "u" and ctx.get("karriereende"):
         return [
             Finding(
@@ -374,6 +384,28 @@ def check_career_end_with_unknown_status(ctx: Context) -> list[Finding]:
                 note=(
                     "Since the career end is known, the status could likely "
                     f"be updated to {_final_status_hint(ctx)}."
+                ),
+            )
+        ]
+    return []
+
+
+def check_career_end_despite_paused(ctx: Context) -> list[Finding]:
+    """Flags a career end given while status is 'p' (paused), spelled-out
+    "pausierend" included: a pause implies a planned return, which a
+    career end rules out. See the comment above for the other codes."""
+    if _status_code(ctx) == "p" and ctx.get("karriereende"):
+        return [
+            Finding(
+                "career_end_despite_paused",
+                LOW,
+                f"Career end date is given, but status='{ctx.get('status')}' "
+                "(paused).",
+                params=["karriereende", "status"],
+                note=(
+                    "If the career really ended, the status could likely be "
+                    f"updated to {_final_status_hint(ctx)}; otherwise the "
+                    "career end may have been entered prematurely."
                 ),
             )
         ]
@@ -747,6 +779,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_dates_in_future: frozenset(row[0] for row in _FUTURE_DATE_CHECKS),
     check_career_end_despite_active: frozenset({"career_end_despite_active"}),
     check_career_end_with_unknown_status: frozenset({"career_end_with_unknown_status"}),
+    check_career_end_despite_paused: frozenset({"career_end_despite_paused"}),
     check_implausible_age_at_death: frozenset({"implausible_age_at_death"}),
     check_national_squad_before_birth: frozenset(
         {"national_squad_before_birth", "national_squad_implausibly_young"}
