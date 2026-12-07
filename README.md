@@ -644,6 +644,7 @@ flagged:
 | `nation_code_unknown` | high | Unknown nation code |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
+| `career_end_with_unknown_status` | low | Career end given despite unknown status |
 | `national_squad_implausibly_young` | low | Implausibly young national squad start |
 | `medal_implausibly_young` | low | Implausibly young age at first medal |
 | `status_code_spelled_out` | low | Status code spelled out instead of abbreviated |

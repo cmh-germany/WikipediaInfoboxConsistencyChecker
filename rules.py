@@ -63,6 +63,7 @@ RULE_TITLES = {
     "death_date_in_future": "Death date in the future",
     "career_end_before_birth_date": "Career end before birth date",
     "career_end_despite_active": "Career end given despite active status",
+    "career_end_with_unknown_status": "Career end given despite unknown status",
     "implausible_age_at_death": "Implausible age at death",
     "national_squad_before_birth": "National squad year before birth",
     "national_squad_implausibly_young": "Implausibly young national squad start",
@@ -334,6 +335,30 @@ def check_career_end_despite_active(ctx):
                 HIGH,
                 "Career end date is given, but status=a (active).",
                 params=["karriereende", "status"],
+            )
+        ]
+    return []
+
+
+def check_career_end_with_unknown_status(ctx: Context) -> list[Finding]:
+    """Flags a career end given while status is 'u' (unknown), spelled-out
+    "unbekannt" included. Only 'u' is flagged: 'z', 'v' and 'g' can all
+    legitimately go with a career end (a doping suspension can end a
+    career), 'a' is check_career_end_despite_active's job, and empty or
+    invalid statuses are missing data or check_invalid_status_code's job."""
+    status = ctx.get("status").lower()
+    if STATUS_FULL_WORDS.get(status, status) == "u" and ctx.get("karriereende"):
+        return [
+            Finding(
+                "career_end_with_unknown_status",
+                LOW,
+                f"Career end date is given, but status='{ctx.get('status')}' "
+                "(unknown).",
+                params=["karriereende", "status"],
+                note=(
+                    "Since the career end is known, the status could likely "
+                    "be updated to 'z' (retired)."
+                ),
             )
         ]
     return []
@@ -705,6 +730,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_dates_before_birth: frozenset(row[0] for row in _DATE_BEFORE_BIRTH_CHECKS),
     check_dates_in_future: frozenset(row[0] for row in _FUTURE_DATE_CHECKS),
     check_career_end_despite_active: frozenset({"career_end_despite_active"}),
+    check_career_end_with_unknown_status: frozenset({"career_end_with_unknown_status"}),
     check_implausible_age_at_death: frozenset({"implausible_age_at_death"}),
     check_national_squad_before_birth: frozenset(
         {"national_squad_before_birth", "national_squad_implausibly_young"}
