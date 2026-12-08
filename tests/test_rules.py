@@ -198,6 +198,96 @@ def test_career_end_with_non_active_status_real_bolt_no_finding(bolt_params):
     assert "career_end_despite_active" not in finding_ids(findings)
 
 
+@pytest.mark.parametrize("status", ["u", "U", "unbekannt", "Unbekannt"])
+def test_career_end_with_unknown_status_is_flagged(status):
+    params = {"status": status, "karriereende": "2020-01-01"}
+    findings = check(params)
+    assert "career_end_with_unknown_status" in finding_ids(findings)
+    finding = finding_by_id(findings, "career_end_with_unknown_status")
+    # Low: usually just a status nobody updated after the career ended.
+    assert finding.severity == "low"
+    assert finding.params == ["karriereende", "status"]
+    assert "'z'" in finding.note
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        # Known real-world case that must not be flagged: Rose
+        # Jepkemboi Chesire has status=g (gesperrt) because a doping
+        # suspension ended her career -- legitimate, not a stale status.
+        "g",
+        "z",
+        "v",
+        "gesperrt",
+        # 'n' (not active) means the athlete no longer competes, which
+        # is exactly what a career end means.
+        "n",
+        "nicht aktiv",
+        # Empty status is missing data, not a contradiction.
+        "",
+        # Invalid codes are already reported by invalid_status_code.
+        "X",
+    ],
+)
+def test_career_end_with_other_status_not_flagged_as_unknown_or_paused(status):
+    params = {"status": status, "karriereende": "2020-01-01"}
+    ids = finding_ids(check(params))
+    assert "career_end_with_unknown_status" not in ids
+    assert "career_end_despite_paused" not in ids
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "status"),
+    [
+        ("career_end_with_unknown_status", "u"),
+        ("career_end_despite_paused", "p"),
+    ],
+)
+def test_career_end_hint_suggests_deceased_when_death_date_given(rule_id, status):
+    # Suggesting 'z' here would contradict death_date_with_non_deceased_status,
+    # which recommends 'v' for the same input.
+    params = {
+        "status": status,
+        "karriereende": "2020-01-01",
+        "sterbedatum": "2021-01-01",
+    }
+    findings = check(params)
+    note = finding_by_id(findings, rule_id).note
+    assert "'v'" in note
+    assert "'z'" not in note
+    assert "'v'" in finding_by_id(findings, "death_date_with_non_deceased_status").note
+
+
+@pytest.mark.parametrize("status", ["p", "P", "pausierend", "Pausierend"])
+def test_career_end_despite_paused_status_is_flagged(status):
+    params = {"status": status, "karriereende": "2020-01-01"}
+    findings = check(params)
+    finding = finding_by_id(findings, "career_end_despite_paused")
+    assert finding.severity == "low"
+    assert finding.params == ["karriereende", "status"]
+    assert "'z'" in finding.note
+    assert "prematurely" in finding.note
+    assert "career_end_with_unknown_status" not in finding_ids(findings)
+
+
+def test_paused_status_without_career_end_no_finding():
+    assert "career_end_despite_paused" not in finding_ids(check({"status": "p"}))
+
+
+def test_unknown_status_without_career_end_no_finding():
+    assert "career_end_with_unknown_status" not in finding_ids(check({"status": "u"}))
+
+
+def test_career_end_with_active_status_not_also_flagged_as_unknown():
+    # status=a is career_end_despite_active's case; the unknown-status
+    # rule must not produce a second finding for the same input.
+    params = {"status": "a", "karriereende": "2020-01-01"}
+    ids = finding_ids(check(params))
+    assert "career_end_despite_active" in ids
+    assert "career_end_with_unknown_status" not in ids
+
+
 # ---------------------------------------------------------------------
 # nationalkader
 # ---------------------------------------------------------------------
