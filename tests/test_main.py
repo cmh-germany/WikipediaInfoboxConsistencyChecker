@@ -660,6 +660,20 @@ def test_check_ignores_unwritable_output_path(monkeypatch, tmp_path):
     assert len(check_calls) == 1
 
 
+def test_check_json_path_error_is_not_preceded_by_scan_only_warning(
+    monkeypatch, capsys, tmp_path
+):
+    # The warning must only appear once all arguments are valid, so a
+    # usage error isn't muddled by a hint about unrelated flags.
+    missing_dir_path = str(tmp_path / "missing" / "out.json")
+    with pytest.raises(SystemExit) as exc_info:
+        _run_main_with_check_stub(monkeypatch, ["--open", "--json", missing_dir_path])
+    assert exc_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "--json:" in err
+    assert "Warning" not in err
+
+
 def test_scan_with_scan_only_flags_prints_no_warning(monkeypatch, capsys):
     monkeypatch.setattr(
         sys,
