@@ -306,8 +306,9 @@ the console.
 
 `--check` doesn't write an HTML report, so the flags that only make
 sense for a scan — `--limit`, `--output`, `--no-cache`,
-`--overwrite-cache` and `--open` — have no effect with it (it always
-loads the article fresh from Wikipedia, without `cache.json`). Instead
+`--overwrite-cache` and `--open` — have no effect with it (`--check`
+never uses `cache.json`: an article name or URL is always loaded fresh
+from Wikipedia). Instead
 of silently ignoring them, the console prints one warning naming them,
 e.g. `Warning: ignoring --output, --open (--scan only) -- --check prints
 its findings to the console (use --json PATH to save them to a file).`;

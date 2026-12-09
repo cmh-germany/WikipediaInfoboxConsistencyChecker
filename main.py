@@ -780,7 +780,7 @@ def main():
         "--no-cache",
         action="store_true",
         help="Ignore the local cache (cache.json) and reload everything "
-        "(--scan only; --check always loads the article fresh)",
+        "(--scan only; --check never uses the cache)",
     )
     parser.add_argument(
         "--overwrite-cache",
