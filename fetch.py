@@ -22,10 +22,16 @@ import throttle
 
 API_URL = "https://de.wikipedia.org/w/api.php"
 
+PROJECT_URL = "https://github.com/cmh-germany/WikipediaInfoboxConsistencyChecker"
+
 # Wikipedia's policy requires a descriptive User-Agent with a way to
-# contact the maintainer. Adjust as needed.
+# contact the maintainer. The URL is not decoration: Wikimedia's API rate
+# limits put clients without contact info into the "unidentified" tier
+# (10 requests/minute instead of 200), which stalls every scan on HTTP 429
+# -- see https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits.
 USER_AGENT = (
-    "WikipediaInfoboxConsistencyChecker/1.0 (local consistency checker; no bot flag)"
+    f"WikipediaInfoboxConsistencyChecker ({PROJECT_URL}; local consistency "
+    f"checker, no bot flag) python-requests/{requests.__version__}"
 )
 
 # Real page title on German Wikipedia -- do not translate.
