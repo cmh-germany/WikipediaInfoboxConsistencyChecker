@@ -11,7 +11,9 @@ Two modes:
       and prints the findings directly to the console.
 
 Both modes accept --fail-on SEVERITY, --disable-rule RULE_ID[,...],
---include-suppressed and --json [PATH].
+--include-suppressed and --json [PATH]. The --scan-only flags (--limit,
+--output, --no-cache, --overwrite-cache, --open) are ignored by --check,
+with a warning on stderr.
 
 --json [PATH] additionally writes the results as machine-readable JSON
 (see json_report.py) to PATH, or to stdout if PATH is "-". Without a
@@ -57,6 +59,9 @@ EXIT_ERROR = 2
 
 # Fail on any finding unless told otherwise (--fail-on none).
 DEFAULT_FAIL_ON: str | None = rules.LOW
+
+# Where --scan writes the HTML report unless --output says otherwise.
+DEFAULT_REPORT_PATH = "report.html"
 
 # --json PATH value meaning "standard output".
 JSON_STDOUT = "-"
@@ -564,7 +569,7 @@ def _warn_if_cache_stale(use_cache: bool, overwrite_cache: bool) -> None:
 
 def run_scan(
     limit=None,
-    output="report.html",
+    output=DEFAULT_REPORT_PATH,
     use_cache=True,
     open_output=False,
     overwrite_cache=False,
@@ -703,6 +708,35 @@ def run_scan(
     return _findings_exit_code(counts, finding_filter.fail_on)
 
 
+def _scan_only_flags_given(args: argparse.Namespace) -> list[str]:
+    """Names of the --scan-only flags given on the command line. Each is
+    detected by its argparse default (None or False), which is why
+    --output defaults to None rather than DEFAULT_REPORT_PATH. --check
+    never reads or writes cache.json, so the cache flags count too."""
+    given = {
+        "--limit": args.limit is not None,
+        "--output": args.output is not None,
+        "--no-cache": args.no_cache,
+        "--overwrite-cache": args.overwrite_cache,
+        "--open": args.open,
+    }
+    return [flag for flag, is_given in given.items() if is_given]
+
+
+def _warn_scan_only_flags(flags: list[str]) -> None:
+    """Warns on stderr that `flags` are ignored with --check, so e.g.
+    `--check ... --open` doesn't silently do nothing. Until --check can
+    write an HTML report itself, this is the only hint the user gets."""
+    if not flags:
+        return
+    print(
+        f"Warning: ignoring {', '.join(flags)} (--scan only) -- --check "
+        "prints its findings to the console (use --json PATH to save them "
+        "to a file).",
+        file=sys.stderr,
+    )
+
+
 def main():
     """Parses CLI arguments and dispatches to run_check or run_scan.
     Returns a process exit code."""
@@ -732,17 +766,21 @@ def main():
         "--limit",
         type=_positive_int,
         default=None,
-        help="Only scan the first N articles (for testing)",
+        help="Only scan the first N articles (for testing; --scan only)",
     )
     parser.add_argument(
         "--output",
-        default="report.html",
-        help="Path for the HTML report when using --scan (default: report.html)",
+        # None, not DEFAULT_REPORT_PATH, so an explicit --output with
+        # --check can be detected and warned about.
+        default=None,
+        help=f"Path for the HTML report when using --scan (default: "
+        f"{DEFAULT_REPORT_PATH})",
     )
     parser.add_argument(
         "--no-cache",
         action="store_true",
-        help="Ignore the local cache (cache.json) and reload everything",
+        help="Ignore the local cache (cache.json) and reload everything "
+        "(--scan only; --check always loads the article fresh)",
     )
     parser.add_argument(
         "--overwrite-cache",
@@ -750,7 +788,8 @@ def main():
         help="Force a fresh fetch from Wikipedia for every scanned article, "
         "overwriting their entries in the local cache (cache.json) even if "
         "already present. Use this to refresh outdated cached data -- the "
-        "tool suggests it automatically once the cache is 30+ days old",
+        "tool suggests it automatically once the cache is 30+ days old "
+        "(--scan only)",
     )
     parser.add_argument(
         "--open",
@@ -821,15 +860,18 @@ def main():
         parser.error("--check TARGET must not be empty")
 
     scan = not args.check
-    if scan and (output_error := _check_output_path(args.output)):
+    if not scan:
+        _warn_scan_only_flags(_scan_only_flags_given(args))
+    output = args.output if args.output is not None else DEFAULT_REPORT_PATH
+    if scan and (output_error := _check_output_path(output)):
         parser.error(f"--output: {output_error}")
 
     json_output = None
-    json_path = _json_destination(args.json, scan=scan, output=args.output)
+    json_path = _json_destination(args.json, scan=scan, output=output)
     if json_path == JSON_STDOUT:
         json_output = json_report.JsonOutput(stream=sys.stdout)
     elif json_path is not None:
-        if json_error := _check_json_path(json_path, scan=scan, output=args.output):
+        if json_error := _check_json_path(json_path, scan=scan, output=output):
             parser.error(f"--json: {json_error}")
         json_output = json_report.JsonOutput(path=Path(json_path))
 
@@ -847,7 +889,7 @@ def main():
             )
         return run_scan(
             limit=args.limit,
-            output=args.output,
+            output=output,
             use_cache=not args.no_cache,
             open_output=args.open,
             overwrite_cache=args.overwrite_cache,

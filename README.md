@@ -304,6 +304,17 @@ with a note (see the Note column above) shows it inline as
 `(Note: ...)` after the message, since there's no separate column on
 the console.
 
+`--check` doesn't write an HTML report, so the flags that only make
+sense for a scan — `--limit`, `--output`, `--no-cache`,
+`--overwrite-cache` and `--open` — have no effect with it (it always
+loads the article fresh from Wikipedia, without `cache.json`). Instead
+of silently ignoring them, the console prints one warning naming them,
+e.g. `Warning: ignoring --output, --open (--scan only) -- --check prints
+its findings to the console (use --json PATH to save them to a file).`;
+the check itself runs, and ends with the same exit code, as without
+them. To keep a `--check` result in a file, use
+[`--json PATH`](#machine-readable-json-output).
+
 The article-title form must match the spelling/capitalization of the
 Wikipedia page title. Like Wikipedia itself, the tool accepts a lowercase
 first letter (`usain Bolt`) and underscores instead of spaces, but any
@@ -765,6 +776,12 @@ documented there keeps working.
 * **`'...' doesn't name an article`** — the URL is on German Wikipedia
   but isn't an article link (e.g. the main page). Open the article itself
   and copy its address from the browser's address bar.
+* **`Warning: ignoring --open ... (--scan only)`**, and no report opens
+  or is written — `--open`, `--output`, `--limit`, `--no-cache` and
+  `--overwrite-cache` only work with `--scan`. `--check` prints its
+  findings to the console; to save them to a file, use
+  `--json PATH` (see
+  [Machine-Readable JSON Output](#machine-readable-json-output)).
 * **The scan seems to hang** — a full `--scan` run fetches roughly 15,000
   articles at a deliberately throttled pace and can take several
   minutes, especially before `cache.json` is populated; this is expected.
