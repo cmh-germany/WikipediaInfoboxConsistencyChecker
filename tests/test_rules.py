@@ -441,6 +441,25 @@ def test_nation_code_wrong_case_is_flagged(nation):
     assert finding.params == ["nation"]
 
 
+@pytest.mark.parametrize(
+    ("nation", "suggestion"),
+    [
+        ("{{ger}}", "write '{{GER}}' instead"),
+        ("{{Ger}}", "write '{{GER}}' instead"),
+        ("ger", "write 'GER' instead"),
+    ],
+)
+def test_nation_wrong_case_suggestion_keeps_the_written_form(nation, suggestion):
+    # A template call gets a template call as suggestion, a bare code a
+    # bare code, so the fix can be copied as is.
+    code = nation.strip("{}")
+    findings = check(
+        {"nation": nation},
+        nation_exists={f"Vorlage:{code}": False, "Vorlage:GER": True},
+    )
+    assert suggestion in finding_by_id(findings, "nation_code_wrong_case").message
+
+
 def test_nation_lowercase_code_unknown_in_any_case_is_flagged_as_unknown():
     findings = check(
         {"nation": "{{zzz}}"},
