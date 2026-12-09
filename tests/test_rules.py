@@ -548,6 +548,45 @@ def test_missing_birthplace_is_not_flagged():
 
 
 # ---------------------------------------------------------------------
+# bild / bildbeschreibung
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bild", [None, "", "   "])
+def test_caption_without_image_is_flagged(bild):
+    # Real case from the #30 sample: Rick Mitchell had a caption but no
+    # image. A missing, empty, or whitespace-only bild all count as unset.
+    params = {"bildbeschreibung": "Rick Mitchell (1984)"}
+    if bild is not None:
+        params["bild"] = bild
+    findings = check(params)
+    finding = finding_by_id(findings, "caption_without_image")
+    assert finding.severity == "low"
+    assert finding.params == ["bildbeschreibung", "bild"]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"bild": "Rick Mitchell.jpg", "bildbeschreibung": "Rick Mitchell (1984)"},
+        {"bild": "Rick Mitchell.jpg"},
+        {"bild": "Rick Mitchell.jpg", "bildbeschreibung": "  "},
+        {"bild": "", "bildbeschreibung": ""},
+        {"bild": " ", "bildbeschreibung": " "},
+        {},
+    ],
+)
+def test_caption_without_image_not_flagged(params):
+    assert "caption_without_image" not in finding_ids(check(params))
+
+
+def test_caption_with_image_real_bolt_no_finding(bolt_params):
+    # Bolt's bild is ready-made [[Datei:...]] wikitext rather than a bare
+    # filename; it still counts as an image.
+    assert "caption_without_image" not in finding_ids(check(bolt_params))
+
+
+# ---------------------------------------------------------------------
 # update
 # ---------------------------------------------------------------------
 
