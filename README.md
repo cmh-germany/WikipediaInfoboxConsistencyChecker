@@ -496,9 +496,9 @@ Whenever something is hidden, the console prints a `Filter active: ...`
 line naming the active `--fail-on`/`--disable-rule` settings, and the
 HTML report repeats it in its header, so a filtered report isn't
 mistaken for a cleaner corpus. Since disabled rules aren't run at all,
-disabling `nation_code_unknown` or `discipline_link_unknown` also skips
-the Wikipedia lookups those rules need, which makes a run slightly
-faster.
+disabling `discipline_link_unknown`, or both `nation_code_unknown` and
+`nation_code_wrong_case`, also skips the Wikipedia lookups those rules
+need, which makes a run slightly faster.
 
 ### Suppressing False Positives
 
@@ -646,6 +646,7 @@ flagged:
 | `medal_before_birth` | high | Medal year before birth |
 | `height_implausible` / `weight_implausible` | high | Implausible height/weight |
 | `nation_code_unknown` | high | Unknown nation code |
+| `nation_code_wrong_case` | high | Nation code in the wrong letter case |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |
@@ -842,7 +843,13 @@ documented there keeps working.
   more common real-world form, including multiple codes for athletes who
   changed nationality). Values that are neither (plain text like
   "Philippinen" or a wikilink) are flagged as low-severity format
-  deviations, not as broken.
+  deviations, not as broken. Template names are case-sensitive except for
+  their first letter, so a code like `ger` or `{{ger}}` looks up the
+  missing `Vorlage:Ger`: if the all-uppercase `Vorlage:GER` exists, it's
+  reported as `nation_code_wrong_case` with the correct spelling, otherwise
+  as `nation_code_unknown`. A bare code must be all uppercase or all
+  lowercase to be checked at all; mixed case (`Ger`) is treated as plain
+  text.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look
@@ -861,7 +868,10 @@ documented there keeps working.
   before and is kept at high severity.
 * The `disziplin` link check only applies to bare, unlinked values -- most
   articles with more than one discipline already hand-write their own
-  wikilinks, which the template doesn't touch.
+  wikilinks, which the template doesn't touch. Like Wikipedia, it ignores
+  the case of the first letter (`weitsprung` links to `Weitsprung`); any
+  other case difference (`100-meter-Lauf`) is reported as
+  `discipline_link_unknown`, without a suggested spelling.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

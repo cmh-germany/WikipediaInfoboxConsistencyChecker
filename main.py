@@ -475,14 +475,14 @@ def run_check(
         return EXIT_ERROR
 
     # The existence lookups are the only costly part of a rule, so skip
-    # them when the only rule needing them is disabled anyway.
+    # them when the only rules needing them are disabled anyway.
     nation_codes = []
-    if "nation_code_unknown" not in skipped:
+    if not skipped.issuperset(rules.NATION_EXISTENCE_RULE_IDS):
         nation_codes = rules.nation_codes_to_check(params.get("nation", ""))
     nation_exists = None
     if nation_codes:
         nation_exists = fetch.templates_exist(
-            session, [f"Vorlage:{code}" for code in nation_codes]
+            session, rules.nation_template_titles(nation_codes)
         )
 
     discipline = None
@@ -618,12 +618,12 @@ def run_scan(
             all_disciplines.add(discipline)
 
     # Skip the existence lookups (the only costly part of a rule) when
-    # the only rule needing them is disabled or suppressed anyway.
+    # the only rules needing them are disabled or suppressed anyway.
     nation_exists = None
-    if "nation_code_unknown" not in skipped:
+    if not skipped.issuperset(rules.NATION_EXISTENCE_RULE_IDS):
         print(f"Checking {len(all_nation_codes)} distinct nation codes ...")
         nation_exists = fetch.templates_exist(
-            session, [f"Vorlage:{code}" for code in all_nation_codes]
+            session, rules.nation_template_titles(sorted(all_nation_codes))
         )
 
     discipline_exists = None
