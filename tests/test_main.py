@@ -1573,6 +1573,9 @@ def _fake_api_query_template_existence(session, params, stop_when=None):
         ("ger", "nation_code_wrong_case"),
         ("{{zzz}}", "nation_code_unknown"),
         ("{{GER}}", None),
+        # Lowercase plain text with no uppercase template isn't a code.
+        ("ohne", "nation_nonstandard_format"),
+        ("frei", "nation_nonstandard_format"),
     ],
 )
 def test_run_check_resolves_lowercase_nation_codes(

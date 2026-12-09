@@ -468,6 +468,44 @@ def test_nation_mixed_case_bare_value_is_plain_text():
     assert finding_ids(findings) == {"nation_nonstandard_format"}
 
 
+@pytest.mark.parametrize("nation", ["ohne", "frei"])
+def test_nation_lowercase_plain_text_is_nonstandard_not_unknown(nation):
+    # Short lowercase plain text only counts as a nation code if its
+    # uppercase template exists; otherwise it stays a low format hint
+    # rather than a high nation_code_unknown.
+    findings = check(
+        {"nation": nation},
+        nation_exists={
+            f"Vorlage:{nation}": False,
+            f"Vorlage:{nation.upper()}": False,
+        },
+    )
+    assert finding_ids(findings) == {"nation_nonstandard_format"}
+    assert finding_by_id(findings, "nation_nonstandard_format").severity == "low"
+
+
+def test_nation_lowercase_plain_text_without_lookup_is_nonstandard():
+    findings = check({"nation": "ohne"}, nation_exists=None)
+    assert finding_ids(findings) == {"nation_nonstandard_format"}
+
+
+def test_nation_lowercase_bare_code_with_existing_uppercase_is_wrong_case():
+    findings = check(
+        {"nation": "ger"},
+        nation_exists={"Vorlage:ger": False, "Vorlage:GER": True},
+    )
+    assert finding_ids(findings) == {"nation_code_wrong_case"}
+
+
+def test_nation_lowercase_template_call_unknown_stays_unknown():
+    # Only bare values fall back to plain text; a {{...}} call is a code.
+    findings = check(
+        {"nation": "{{ohne}}"},
+        nation_exists={"Vorlage:ohne": False, "Vorlage:OHNE": False},
+    )
+    assert finding_ids(findings) == {"nation_code_unknown"}
+
+
 @pytest.mark.parametrize(
     ("codes", "expected"),
     [
