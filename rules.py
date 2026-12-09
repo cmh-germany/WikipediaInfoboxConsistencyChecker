@@ -206,8 +206,18 @@ def _today(ctx):
 # ---------------------------------------------------------------------
 
 
-def check_death_date_with_non_deceased_status(ctx):
+def _status_code(ctx: Context) -> str:
+    """The status as a lower-case single-letter code, with spelled-out
+    German words ("verstorben", ...) mapped to their code. Every rule
+    reading the status goes through this, so none misses a status just
+    because it's written out (check_invalid_status_code still flags the
+    spelling itself)."""
     status = ctx.get("status").lower()
+    return STATUS_FULL_WORDS.get(status, status)
+
+
+def check_death_date_with_non_deceased_status(ctx):
+    status = _status_code(ctx)
     if ctx.get("sterbedatum") and status and status != "v":
         return [
             Finding(
@@ -227,13 +237,13 @@ def check_death_date_with_non_deceased_status(ctx):
 
 
 def check_status_deceased_without_death_date(ctx):
-    status = ctx.get("status").lower()
-    if status == "v" and not ctx.get("sterbedatum"):
+    if _status_code(ctx) == "v" and not ctx.get("sterbedatum"):
         return [
             Finding(
                 "status_deceased_without_death_date",
                 HIGH,
-                "status=v (deceased), but no death date (sterbedatum) is given.",
+                f"status='{ctx.get('status')}' (deceased), but no death date "
+                "(sterbedatum) is given.",
                 params=["status", "sterbedatum"],
             )
         ]
@@ -276,13 +286,15 @@ def check_invalid_status_code(ctx):
 
 
 def check_deceased_but_living_person_category(ctx):
-    status = ctx.get("status").lower()
-    if status == "v" and any("Lebende Personen" in c for c in ctx.categories):
+    if _status_code(ctx) == "v" and any(
+        "Lebende Personen" in c for c in ctx.categories
+    ):
         return [
             Finding(
                 "deceased_but_living_person_category",
                 HIGH,
-                "status=v (deceased), but the article is still categorized "
+                f"status='{ctx.get('status')}' (deceased), but the article is "
+                "still categorized "
                 "under 'Kategorie:Lebende Personen' (living people).",
                 params=["status"],
             )
@@ -370,13 +382,12 @@ def check_dates_in_future(ctx: Context) -> list[Finding]:
 
 
 def check_career_end_despite_active(ctx):
-    status = ctx.get("status").lower()
-    if status == "a" and ctx.get("karriereende"):
+    if _status_code(ctx) == "a" and ctx.get("karriereende"):
         return [
             Finding(
                 "career_end_despite_active",
                 HIGH,
-                "Career end date is given, but status=a (active).",
+                f"Career end date is given, but status='{ctx.get('status')}' (active).",
                 params=["karriereende", "status"],
             )
         ]
@@ -393,14 +404,6 @@ def check_career_end_despite_active(ctx):
 #   competes, which is exactly what a career end means.
 # * Empty status is missing data, not a contradiction; invalid codes are
 #   already reported by check_invalid_status_code.
-
-
-def _status_code(ctx: Context) -> str:
-    """The status as a lower-case single-letter code, with spelled-out
-    German words ("unbekannt", ...) mapped to their code, so a rule
-    doesn't miss a status just because it's written out."""
-    status = ctx.get("status").lower()
-    return STATUS_FULL_WORDS.get(status, status)
 
 
 def _final_status_hint(ctx: Context) -> str:
@@ -768,16 +771,15 @@ def check_medal_year_before_birth(ctx):
 
 
 def check_outdated_update_while_active(ctx):
-    status = ctx.get("status").lower()
     update = date_range(parse_date(ctx.get("update")))
-    if status == "a" and update:
+    if _status_code(ctx) == "a" and update:
         age_years = (_today(ctx) - update[1]).days / 365.25
         if age_years > 5:
             return [
                 Finding(
                     "update_outdated",
                     LOW,
-                    f"status=a (active), but the last update "
+                    f"status='{ctx.get('status')}' (active), but the last update "
                     f"({ctx.get('update')}) is more than {age_years:.0f} "
                     "years old.",
                     params=["status", "update"],
