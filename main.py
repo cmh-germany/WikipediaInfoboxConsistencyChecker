@@ -860,8 +860,6 @@ def main():
         parser.error("--check TARGET must not be empty")
 
     scan = not args.check
-    if not scan:
-        _warn_scan_only_flags(_scan_only_flags_given(args))
     output = args.output if args.output is not None else DEFAULT_REPORT_PATH
     if scan and (output_error := _check_output_path(output)):
         parser.error(f"--output: {output_error}")
@@ -884,6 +882,9 @@ def main():
     )
     with console:
         if args.check:
+            # Only warn once all arguments are known to be valid, so a
+            # usage error isn't preceded by a warning about other flags.
+            _warn_scan_only_flags(_scan_only_flags_given(args))
             return run_check(
                 args.check, finding_filter=finding_filter, json_output=json_output
             )
