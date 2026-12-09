@@ -82,6 +82,7 @@ RULE_TITLES = {
     "medal_count_mismatch": "Medal count mismatch",
     "medal_before_birth": "Medal year before birth",
     "medal_implausibly_young": "Implausibly young age at first medal",
+    "caption_without_image": "Image caption given without an image",
     "update_outdated": "Outdated update despite active status",
 }
 
@@ -763,6 +764,28 @@ def check_medal_year_before_birth(ctx):
 
 
 # ---------------------------------------------------------------------
+# Image
+# ---------------------------------------------------------------------
+
+
+def check_caption_without_image(ctx: Context) -> list[Finding]:
+    """Flags a caption (bildbeschreibung) given without an image (bild):
+    the template only renders the caption together with an image, so
+    on its own it is dead content that never shows up."""
+    if ctx.get("bildbeschreibung") and not ctx.get("bild"):
+        return [
+            Finding(
+                "caption_without_image",
+                LOW,
+                "Image caption (bildbeschreibung) is given, but no image (bild).",
+                params=["bildbeschreibung", "bild"],
+                note="The infobox only shows the caption together with an image.",
+            )
+        ]
+    return []
+
+
+# ---------------------------------------------------------------------
 # Recency (low priority)
 # ---------------------------------------------------------------------
 
@@ -822,6 +845,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_medal_year_before_birth: frozenset(
         {"medal_before_birth", "medal_implausibly_young"}
     ),
+    check_caption_without_image: frozenset({"caption_without_image"}),
     check_outdated_update_while_active: frozenset({"update_outdated"}),
 }
 
