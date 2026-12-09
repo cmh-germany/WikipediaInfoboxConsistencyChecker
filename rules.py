@@ -579,8 +579,10 @@ def check_height_weight_plausibility(ctx):
 
 # All-lowercase codes ("ger") count too: the infobox looks them up just
 # the same and they render wrong, so they belong to the wrong-case check
-# rather than to the plain-text format hint. Mixed case ("Peru") doesn't,
-# since that is how country names written as plain text look.
+# rather than to the plain-text format hint -- but only if the uppercase
+# template exists, since short words ("ohne") match as well (see
+# _is_lowercase_plain_text). Mixed case ("Peru") never counts, since that
+# is how country names written as plain text look.
 _BARE_NATION_CODE_RE = re.compile(r"^([A-Z]{2,4}|[a-z]{2,4})(-\d{3,4})?$")
 
 
@@ -620,6 +622,21 @@ def nation_template_titles(codes: list[str]) -> list[str]:
     return titles
 
 
+def _is_lowercase_plain_text(
+    nation: str, codes: list[str], nation_exists: dict | None
+) -> bool:
+    """Whether a bare all-lowercase value is plain text after all. Short
+    lowercase words ("ohne", "frei") match the bare-code pattern too, so
+    such a value only counts as a (wrongly cased) code if its uppercase
+    template is known to exist; otherwise -- including when the lookup
+    was skipped -- it's treated as plain text, not as an unknown code."""
+    if codes != [nation] or not nation.islower():
+        return False
+    if nation_exists is None:
+        return True
+    return nation_exists.get(f"Vorlage:{nation.upper()}") is not True
+
+
 def check_nation_code(ctx):
     """The 'nation' field is documented as a bare ISO-3166-1 alpha-3
     code (e.g. "ETH"), which the template auto-wraps into a flag
@@ -641,7 +658,7 @@ def check_nation_code(ctx):
         return []
 
     codes = nation_codes_to_check(nation)
-    if not codes:
+    if not codes or _is_lowercase_plain_text(nation, codes, ctx.nation_exists):
         return [
             Finding(
                 "nation_nonstandard_format",

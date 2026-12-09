@@ -853,7 +853,9 @@ documented there keeps working.
   reported as `nation_code_wrong_case` with the correct spelling, otherwise
   as `nation_code_unknown`. A bare code must be all uppercase or all
   lowercase to be checked at all; mixed case (`Ger`) is treated as plain
-  text.
+  text. A bare all-lowercase value only counts as a code if its uppercase
+  template exists, so short lowercase words like `ohne` or `frei` stay
+  low-severity format deviations rather than unknown codes.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look
