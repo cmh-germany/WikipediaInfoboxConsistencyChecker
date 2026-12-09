@@ -571,6 +571,15 @@ comma after hand-editing, or an unknown rule ID), the run stops with
 exit code 2 and a message naming the problem, rather than silently
 showing every suppressed finding again.
 
+**Nation codes in the wrong letter case.** Codes like `{{ger}}` used to
+be reported as `nation_code_unknown`; if the uppercase template exists,
+they are now reported as `nation_code_wrong_case` instead. A suppression
+you made for the old `nation_code_unknown` finding doesn't cover the new
+one, so it shows up again: fix the code, or suppress the new finding.
+Likewise, suppressing the whole `nation_code_unknown` rule no longer
+skips the nation code lookup on Wikipedia; suppress
+`nation_code_wrong_case` as well for that.
+
 **Seeing suppressed findings anyway.** Add `--include-suppressed`:
 
 ```sh
