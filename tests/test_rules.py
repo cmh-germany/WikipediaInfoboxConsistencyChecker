@@ -428,6 +428,59 @@ def test_nation_multiple_templates_real_drechsler_no_finding(drechsler_params):
     assert "nation_code_unknown" not in ids
 
 
+@pytest.mark.parametrize("nation", ["{{ger}}", "ger", "{{Ger}}"])
+def test_nation_code_wrong_case_is_flagged(nation):
+    code = nation.strip("{}")
+    findings = check(
+        {"nation": nation},
+        nation_exists={f"Vorlage:{code}": False, "Vorlage:GER": True},
+    )
+    assert finding_ids(findings) == {"nation_code_wrong_case"}
+    finding = finding_by_id(findings, "nation_code_wrong_case")
+    assert finding.severity == "high"
+    assert "write 'GER' instead" in finding.message
+    assert finding.params == ["nation"]
+
+
+def test_nation_lowercase_code_unknown_in_any_case_is_flagged_as_unknown():
+    findings = check(
+        {"nation": "{{zzz}}"},
+        nation_exists={"Vorlage:zzz": False, "Vorlage:ZZZ": False},
+    )
+    assert finding_ids(findings) == {"nation_code_unknown"}
+
+
+def test_nation_lowercase_code_existing_as_written_no_finding():
+    findings = check({"nation": "{{ger}}"}, nation_exists={"Vorlage:ger": True})
+    assert findings == []
+
+
+def test_nation_wrong_case_only_flags_the_affected_code():
+    findings = check(
+        {"nation": "{{GDR}}<br />{{ger}}"},
+        nation_exists={"Vorlage:GDR": True, "Vorlage:ger": False, "Vorlage:GER": True},
+    )
+    assert [f.rule_id for f in findings] == ["nation_code_wrong_case"]
+
+
+def test_nation_mixed_case_bare_value_is_plain_text():
+    findings = check({"nation": "Peru"}, nation_exists={})
+    assert finding_ids(findings) == {"nation_nonstandard_format"}
+
+
+@pytest.mark.parametrize(
+    ("codes", "expected"),
+    [
+        (["GER"], ["Vorlage:GER"]),
+        (["ger"], ["Vorlage:ger", "Vorlage:GER"]),
+        (["GDR", "Ger"], ["Vorlage:GDR", "Vorlage:Ger", "Vorlage:GER"]),
+        (["frg-1949"], ["Vorlage:frg-1949", "Vorlage:FRG-1949"]),
+    ],
+)
+def test_nation_template_titles_adds_uppercase_spelling(codes, expected):
+    assert rules.nation_template_titles(codes) == expected
+
+
 # ---------------------------------------------------------------------
 # disziplin
 # ---------------------------------------------------------------------
@@ -447,6 +500,16 @@ def test_discipline_known_bare_value_no_finding():
     params = {"disziplin": "Weitsprung"}
     findings = check(params, discipline_exists={"Weitsprung": True})
     assert "discipline_link_unknown" not in finding_ids(findings)
+
+
+def test_discipline_lowercase_first_letter_is_looked_up_as_written():
+    # fetch.templates_exist keys its answer by the requested spelling
+    # ('weitsprung'), even though Wikipedia resolves it to 'Weitsprung'.
+    params = {"disziplin": "weitsprung"}
+    findings = check(params, discipline_exists={"weitsprung": True})
+    assert "discipline_link_unknown" not in finding_ids(findings)
+    findings = check(params, discipline_exists={"weitsprung": False})
+    assert "discipline_link_unknown" in finding_ids(findings)
 
 
 def test_discipline_already_wikilinked_real_bolt_skips_check(bolt_params):

@@ -1495,9 +1495,19 @@ def _record_template_lookups(monkeypatch) -> list[list[str]]:
     ("disabled", "expected_lookups"),
     [
         (set(), [["Vorlage:XYZ"], ["Blitzlauf"]]),
-        ({"nation_code_unknown"}, [["Blitzlauf"]]),
+        # The wrong-case rule still needs the nation lookup.
+        ({"nation_code_unknown"}, [["Vorlage:XYZ"], ["Blitzlauf"]]),
+        ({"nation_code_wrong_case"}, [["Vorlage:XYZ"], ["Blitzlauf"]]),
+        ({"nation_code_unknown", "nation_code_wrong_case"}, [["Blitzlauf"]]),
         ({"discipline_link_unknown"}, [["Vorlage:XYZ"]]),
-        ({"nation_code_unknown", "discipline_link_unknown"}, []),
+        (
+            {
+                "nation_code_unknown",
+                "nation_code_wrong_case",
+                "discipline_link_unknown",
+            },
+            [],
+        ),
     ],
 )
 def test_run_check_skips_lookups_for_disabled_rules(
@@ -1524,7 +1534,7 @@ def test_run_scan_skips_lookups_for_disabled_rules(monkeypatch, capsys, tmp_path
     )
     lookups = _record_template_lookups(monkeypatch)
     finding_filter = main.rules.FindingFilter(
-        disabled_rules=frozenset({"nation_code_unknown"})
+        disabled_rules=frozenset({"nation_code_unknown", "nation_code_wrong_case"})
     )
 
     main.run_scan(output=str(tmp_path / "report.html"), finding_filter=finding_filter)
@@ -1533,6 +1543,61 @@ def test_run_scan_skips_lookups_for_disabled_rules(monkeypatch, capsys, tmp_path
     out = capsys.readouterr().out
     assert "distinct nation codes" not in out
     assert "distinct bare discipline links" in out
+
+
+_EXISTING_TEMPLATES = {"Vorlage:GER", "Weitsprung"}
+
+
+def _fake_api_query_template_existence(session, params, stop_when=None):
+    """Stand-in for fetch._api_query answering an existence query like
+    MediaWiki: the first letter after the namespace prefix is uppercased,
+    listed in 'normalized', and pages are keyed by the normalized title.
+    Only _EXISTING_TEMPLATES exist."""
+    normalized = []
+    pages: dict[str, dict[str, object]] = {}
+    for title in params["titles"].split("|"):
+        namespace, sep, name = title.rpartition(":")
+        canonical = f"{namespace}{sep}{name[:1].upper()}{name[1:]}"
+        if canonical != title:
+            normalized.append({"from": title, "to": canonical})
+        pages[canonical] = {"title": canonical}
+        if canonical not in _EXISTING_TEMPLATES:
+            pages[canonical]["missing"] = True
+    return {"normalized": normalized, "pages": pages}
+
+
+@pytest.mark.parametrize(
+    ("nation", "expected_id"),
+    [
+        ("{{ger}}", "nation_code_wrong_case"),
+        ("ger", "nation_code_wrong_case"),
+        ("{{zzz}}", "nation_code_unknown"),
+        ("{{GER}}", None),
+    ],
+)
+def test_run_check_resolves_lowercase_nation_codes(
+    monkeypatch, capsys, tmp_path, nation, expected_id
+):
+    # Regression test for issue #117: a lowercase code used to come back
+    # under its normalized title, so its lookup missed and the check was
+    # silently skipped. 'weitsprung' exists as 'Weitsprung'.
+    monkeypatch.setattr(main.fetch, "_api_query", _fake_api_query_template_existence)
+    path = tmp_path / "draft.wikitext"
+    path.write_text(
+        f"{{{{Infobox Leichtathlet|nation={nation}|disziplin=weitsprung}}}}",
+        encoding="utf-8",
+    )
+
+    main.run_check(str(path), session=object())
+
+    out = capsys.readouterr().out
+    other_ids = {"nation_code_wrong_case", "nation_code_unknown"} - {expected_id}
+    assert all(rule_id not in out for rule_id in other_ids)
+    assert "discipline_link_unknown" not in out
+    if expected_id is None:
+        assert "No findings." in out
+    else:
+        assert expected_id in out
 
 
 # ---------------------------------------------------------------------
@@ -1832,7 +1897,9 @@ def test_run_check_whole_rule_suppression_skips_lookups(monkeypatch, tmp_path):
     lookups = _record_template_lookups(monkeypatch)
     path = tmp_path / "draft.wikitext"
     path.write_text(_NATION_AND_DISCIPLINE_WIKITEXT, encoding="utf-8")
-    _write_suppressions({"rule_id": "nation_code_unknown"})
+    _write_suppressions(
+        {"rule_id": "nation_code_unknown"}, {"rule_id": "nation_code_wrong_case"}
+    )
 
     main.run_check(str(path))
 

@@ -230,6 +230,65 @@ def test_fetch_pages_prints_nothing_for_empty_title_list(monkeypatch, capsys):
 
 
 # ---------------------------------------------------------------------
+# templates_exist (issue #117)
+# ---------------------------------------------------------------------
+
+
+_EXISTING_PAGES = {"Vorlage:GER", "Weitsprung"}
+
+
+def _fake_api_query_existence(session, params, stop_when=None):
+    """Stand-in for fetch._api_query answering an existence query like
+    MediaWiki: the first letter after an optional namespace prefix is
+    uppercased, changed titles are listed in 'normalized', and pages are
+    keyed by their normalized title. Only _EXISTING_PAGES exist."""
+    normalized = []
+    pages: dict[str, dict[str, object]] = {}
+    for title in params["titles"].split("|"):
+        namespace, sep, name = title.rpartition(":")
+        canonical = f"{namespace}{sep}{name[:1].upper()}{name[1:]}"
+        if canonical != title:
+            normalized.append({"from": title, "to": canonical})
+        pages[canonical] = {"title": canonical}
+        if canonical not in _EXISTING_PAGES:
+            pages[canonical]["missing"] = True
+    return {"normalized": normalized, "pages": pages}
+
+
+def test_templates_exist_keys_result_by_requested_title(monkeypatch):
+    # Regression test for issue #117: 'Vorlage:ger' comes back as
+    # 'Vorlage:Ger', which used to leave the requested title unanswered.
+    monkeypatch.setattr(fetch, "_api_query", _fake_api_query_existence)
+
+    result = fetch.templates_exist(
+        object(), ["Vorlage:ger", "Vorlage:GER", "weitsprung", "Blitzlauf"]
+    )
+
+    assert result == {
+        "Vorlage:ger": False,
+        "Vorlage:GER": True,
+        "weitsprung": True,
+        "Blitzlauf": False,
+    }
+
+
+def test_templates_exist_nfc_normalizes_titles(monkeypatch):
+    sent = []
+
+    def fake_api_query(session, params, stop_when=None):
+        sent.append(params["titles"])
+        return _fake_api_query_existence(session, params)
+
+    monkeypatch.setattr(fetch, "_api_query", fake_api_query)
+    decomposed = "Hürdenlauf"
+
+    result = fetch.templates_exist(object(), [decomposed])
+
+    assert sent == ["Hürdenlauf"]
+    assert result == {decomposed: False}
+
+
+# ---------------------------------------------------------------------
 # cache_age_days (issue #20)
 # ---------------------------------------------------------------------
 
