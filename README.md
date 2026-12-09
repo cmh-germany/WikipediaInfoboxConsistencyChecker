@@ -666,10 +666,17 @@ flagged:
 | `career_end_despite_paused` | low | Career end given despite paused status |
 | `national_squad_implausibly_young` | low | Implausibly young national squad start |
 | `medal_implausibly_young` | low | Implausibly young age at first medal |
+| `caption_without_image` | low | Image caption given without an image |
 | `status_code_spelled_out` | low | Status code spelled out instead of abbreviated |
 | `height_not_numeric` / `weight_not_numeric` | low | Height/weight is not a plain number |
 | `nation_nonstandard_format` | low | Nation field in a non-standard format |
 | `update_outdated` | low | Outdated update despite active status |
+
+The status rules read a spelled-out status (`aktiv`, `gesperrt`, `nicht
+aktiv`, `pausierend`, `unbekannt`, `verstorben`, `zurückgetreten`, in
+any capitalization) exactly like its single-letter code, so e.g.
+`status=verstorben` without a death date is still reported; the spelling
+itself is flagged separately as `status_code_spelled_out`.
 
 The former `missing_birthplace` rule was removed in v0.4: missing data
 isn't a consistency error. `--disable-rule missing_birthplace` or a
