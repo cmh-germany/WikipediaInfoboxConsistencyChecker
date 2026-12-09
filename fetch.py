@@ -273,7 +273,11 @@ def templates_exist(session, template_titles):
     resolved through the API's 'normalized' mapping, since the API
     answers under the normalized title ('Vorlage:ger' comes back as
     'Vorlage:Ger'). Looking up the requested title directly would miss
-    and silently treat it as unchecked."""
+    and silently treat it as unchecked.
+
+    Titles the API marks 'invalid' (e.g. 'Vorlage:#if:x') carry no
+    'missing' key either, so they're left out like any other unchecked
+    title rather than counted as existing."""
     unique_titles = sorted(set(template_titles))
     exists = {}
     for i in range(0, len(unique_titles), BATCH_SIZE):
@@ -289,7 +293,7 @@ def templates_exist(session, template_titles):
         for title in batch:
             nfc_title = nfc_titles[title]
             page = pages.get(normalized.get(nfc_title, nfc_title))
-            if page is not None:
+            if page is not None and not page.get("invalid", False):
                 exists[title] = not page.get("missing", False)
     return exists
 
