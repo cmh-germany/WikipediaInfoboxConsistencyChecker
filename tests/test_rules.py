@@ -156,6 +156,19 @@ def test_spelled_out_deceased_in_living_person_category_is_flagged(status):
     assert "deceased_but_living_person_category" in finding_ids(findings)
 
 
+@pytest.mark.parametrize(
+    "status",
+    [word for word, code in rules.STATUS_FULL_WORDS.items() if code != "v"]
+    + ["Aktiv", " Zurückgetreten "],
+)
+def test_spelled_out_non_deceased_with_death_date_is_flagged(status):
+    # Normalizing spelled-out statuses must only spare "verstorben", not
+    # every written-out word.
+    params = {"status": status, "sterbedatum": "2020-01-01"}
+    findings = check(params)
+    assert "death_date_with_non_deceased_status" in finding_ids(findings)
+
+
 @pytest.mark.parametrize("status", SPELLED_OUT_ACTIVE)
 def test_spelled_out_active_with_career_end_is_flagged(status):
     params = {"status": status, "karriereende": "2020-01-01"}
