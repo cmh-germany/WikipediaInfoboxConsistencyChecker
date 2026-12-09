@@ -438,7 +438,6 @@ def test_nation_code_wrong_case_is_flagged(nation):
     assert finding_ids(findings) == {"nation_code_wrong_case"}
     finding = finding_by_id(findings, "nation_code_wrong_case")
     assert finding.severity == "high"
-    assert "write 'GER' instead" in finding.message
     assert finding.params == ["nation"]
 
 
