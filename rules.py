@@ -216,7 +216,7 @@ def _status_code(ctx: Context) -> str:
     return STATUS_FULL_WORDS.get(status, status)
 
 
-def check_death_date_with_non_deceased_status(ctx):
+def check_death_date_with_non_deceased_status(ctx: Context) -> list[Finding]:
     status = _status_code(ctx)
     if ctx.get("sterbedatum") and status and status != "v":
         return [
@@ -236,7 +236,7 @@ def check_death_date_with_non_deceased_status(ctx):
     return []
 
 
-def check_status_deceased_without_death_date(ctx):
+def check_status_deceased_without_death_date(ctx: Context) -> list[Finding]:
     if _status_code(ctx) == "v" and not ctx.get("sterbedatum"):
         return [
             Finding(
@@ -285,7 +285,7 @@ def check_invalid_status_code(ctx):
     ]
 
 
-def check_deceased_but_living_person_category(ctx):
+def check_deceased_but_living_person_category(ctx: Context) -> list[Finding]:
     if _status_code(ctx) == "v" and any(
         "Lebende Personen" in c for c in ctx.categories
     ):
@@ -381,7 +381,7 @@ def check_dates_in_future(ctx: Context) -> list[Finding]:
     return findings
 
 
-def check_career_end_despite_active(ctx):
+def check_career_end_despite_active(ctx: Context) -> list[Finding]:
     if _status_code(ctx) == "a" and ctx.get("karriereende"):
         return [
             Finding(
@@ -770,7 +770,7 @@ def check_medal_year_before_birth(ctx):
 # ---------------------------------------------------------------------
 
 
-def check_outdated_update_while_active(ctx):
+def check_outdated_update_while_active(ctx: Context) -> list[Finding]:
     update = date_range(parse_date(ctx.get("update")))
     if _status_code(ctx) == "a" and update:
         age_years = (_today(ctx) - update[1]).days / 365.25
