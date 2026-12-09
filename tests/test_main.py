@@ -1603,6 +1603,28 @@ def test_run_check_resolves_lowercase_nation_codes(
         assert expected_id in out
 
 
+def test_run_check_invalid_titles_are_unchecked_not_flagged(
+    monkeypatch, capsys, tmp_path
+):
+    # Titles the API marks 'invalid' are left out of the existence result;
+    # that must mean "unchecked", not "missing".
+    def fake_api_query(session, params, stop_when=None):
+        titles = params["titles"].split("|")
+        return {"pages": {t: {"title": t, "invalid": True} for t in titles}}
+
+    monkeypatch.setattr(main.fetch, "_api_query", fake_api_query)
+    path = tmp_path / "draft.wikitext"
+    path.write_text(
+        "{{Infobox Leichtathlet|nation={{ger}}|disziplin=Weitsprung}}",
+        encoding="utf-8",
+    )
+
+    main.run_check(str(path), session=object())
+
+    out = capsys.readouterr().out
+    assert "No findings." in out
+
+
 # ---------------------------------------------------------------------
 # Filter note (console + report)
 # ---------------------------------------------------------------------

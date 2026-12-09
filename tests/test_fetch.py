@@ -272,6 +272,29 @@ def test_templates_exist_keys_result_by_requested_title(monkeypatch):
     }
 
 
+def test_templates_exist_leaves_out_invalid_titles(monkeypatch):
+    # An invalid title has no 'missing' key, so it used to be reported as
+    # existing. It's unchecked instead, like any title without an answer.
+    def fake_api_query(session, params, stop_when=None):
+        return {
+            "pages": {
+                "Vorlage:#if:x": {
+                    "title": "Vorlage:#if:x",
+                    "invalidreason": "The requested page title contains "
+                    "invalid characters",
+                    "invalid": True,
+                },
+                "Vorlage:GER": {"title": "Vorlage:GER"},
+            }
+        }
+
+    monkeypatch.setattr(fetch, "_api_query", fake_api_query)
+
+    result = fetch.templates_exist(object(), ["Vorlage:#if:x", "Vorlage:GER"])
+
+    assert result == {"Vorlage:GER": True}
+
+
 def test_templates_exist_nfc_normalizes_titles(monkeypatch):
     sent = []
 
