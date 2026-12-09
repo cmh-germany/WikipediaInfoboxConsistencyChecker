@@ -123,6 +123,88 @@ def test_deceased_but_living_person_category_is_flagged():
     assert "deceased_but_living_person_category" in finding_ids(findings)
 
 
+# Spelled-out statuses (issue #116): every status rule must read e.g.
+# "verstorben" exactly like "v", whatever the case or surrounding
+# whitespace; status_code_spelled_out reports the spelling itself.
+SPELLED_OUT_DECEASED = ["verstorben", "Verstorben", "VERSTORBEN", "  verstorben "]
+SPELLED_OUT_ACTIVE = ["aktiv", "Aktiv", "AKTIV", " aktiv  "]
+
+
+@pytest.mark.parametrize("status", SPELLED_OUT_DECEASED)
+def test_spelled_out_deceased_with_death_date_not_flagged_as_non_deceased(status):
+    # Regression test for issue #116: the raw value was compared with
+    # "v", so status=verstorben counted as a non-deceased status.
+    params = {"status": status, "sterbedatum": "2020-01-01"}
+    ids = finding_ids(check(params))
+    assert "death_date_with_non_deceased_status" not in ids
+    assert ids == {"status_code_spelled_out"}
+
+
+@pytest.mark.parametrize("status", SPELLED_OUT_DECEASED)
+def test_spelled_out_deceased_without_death_date_is_flagged(status):
+    findings = check({"status": status})
+    finding = finding_by_id(findings, "status_deceased_without_death_date")
+    assert finding.severity == "high"
+    # The message quotes the status as written, not a code it never had.
+    assert f"status='{status.strip()}'" in finding.message
+
+
+@pytest.mark.parametrize("status", SPELLED_OUT_DECEASED)
+def test_spelled_out_deceased_in_living_person_category_is_flagged(status):
+    params = {"status": status, "sterbedatum": "2020-01-01"}
+    findings = check(params, categories=["Kategorie:Lebende Personen"])
+    assert "deceased_but_living_person_category" in finding_ids(findings)
+
+
+@pytest.mark.parametrize(
+    "status",
+    [word for word, code in rules.STATUS_FULL_WORDS.items() if code != "v"]
+    + ["Aktiv", " Zurückgetreten "],
+)
+def test_spelled_out_non_deceased_with_death_date_is_flagged(status):
+    # Normalizing spelled-out statuses must only spare "verstorben", not
+    # every written-out word.
+    params = {"status": status, "sterbedatum": "2020-01-01"}
+    findings = check(params)
+    assert "death_date_with_non_deceased_status" in finding_ids(findings)
+
+
+@pytest.mark.parametrize("status", SPELLED_OUT_ACTIVE)
+def test_spelled_out_active_with_career_end_is_flagged(status):
+    params = {"status": status, "karriereende": "2020-01-01"}
+    findings = check(params)
+    finding = finding_by_id(findings, "career_end_despite_active")
+    assert finding.severity == "high"
+    assert "career_end_with_unknown_status" not in finding_ids(findings)
+
+
+@pytest.mark.parametrize("status", SPELLED_OUT_ACTIVE)
+def test_spelled_out_active_with_outdated_update_is_flagged(status):
+    params = {"status": status, "update": "2015-01-01"}
+    findings = check(params)
+    assert finding_by_id(findings, "update_outdated").severity == "low"
+
+
+@pytest.mark.parametrize("status", ["nicht aktiv", "Nicht Aktiv", " zurückgetreten "])
+def test_spelled_out_non_active_status_not_treated_as_active(status):
+    params = {"status": status, "karriereende": "2020-01-01", "update": "2015-01-01"}
+    ids = finding_ids(check(params))
+    assert "career_end_despite_active" not in ids
+    assert "update_outdated" not in ids
+
+
+@pytest.mark.parametrize("status", [" u ", "  Unbekannt", "UNBEKANNT "])
+def test_career_end_with_unknown_status_whitespace_and_case_variants(status):
+    params = {"status": status, "karriereende": "2020-01-01"}
+    assert "career_end_with_unknown_status" in finding_ids(check(params))
+
+
+@pytest.mark.parametrize("status", [" p ", "  Pausierend", "PAUSIEREND "])
+def test_career_end_despite_paused_whitespace_and_case_variants(status):
+    params = {"status": status, "karriereende": "2020-01-01"}
+    assert "career_end_despite_paused" in finding_ids(check(params))
+
+
 # ---------------------------------------------------------------------
 # geburtstag / sterbedatum date comparisons
 # ---------------------------------------------------------------------
