@@ -190,11 +190,12 @@ public, unauthenticated German Wikipedia API.
    `pip` alone doesn't work for you.)
 3. *(Windows only, if needed)* If installation fails with an error like
    "Microsoft Visual C++ 14.0 or greater is required", install the
-   pure-Python variant of `mwparserfromhell` instead. This is expected on
-   Python 3.14 and newer, the version python.org currently offers: there
-   are no ready-made packages of `mwparserfromhell` for these versions
-   yet, so pip tries to build its optional speedup extension, which needs
-   a C compiler that most Windows PCs don't have. In the same PowerShell
+   pure-Python variant of `mwparserfromhell` instead. This can happen on a
+   very new Python version that `mwparserfromhell` doesn't offer
+   ready-made packages for yet (since `mwparserfromhell` 0.7.3, Python
+   3.11 through 3.15 are covered): pip then tries to build its optional
+   speedup extension, which needs a C compiler that most Windows PCs
+   don't have. In the same PowerShell
    window, run:
    ```powershell
    $env:WITH_EXTENSION = "0"
@@ -203,8 +204,9 @@ public, unauthenticated German Wikipedia API.
    The setting only lasts until you close that window, which is fine,
    since it's only needed for the install. The pure-Python variant gives
    identical results and is only slightly slower. A full `--scan` spends
-   most of its time waiting on Wikipedia anyway. Alternatively, use Python
-   3.13, which needs no workaround.
+   most of its time waiting on Wikipedia anyway. Alternatively, use a
+   slightly older Python version (3.11 through 3.15), which needs no
+   workaround.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -708,7 +710,9 @@ request, on Python 3.11 through 3.15: `ruff format --check`, `ruff check`,
 `mypy`, and the test suite, which fails if overall coverage drops below
 80%. An additional Windows job on the newest Python installs the
 dependencies with `WITH_EXTENSION=0`, just like step 3 of
-[Installation](#installation). This checks that the compiler-free install
+[Installation](#installation), and with `PIP_NO_BINARY=mwparserfromhell`
+so pip builds from source as it would on a Python version without
+ready-made packages. This checks that the compiler-free install
 documented there keeps working.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -733,7 +737,7 @@ documented there keeps working.
   folder and check its output for errors.
 * **"Microsoft Visual C++ 14.0 or greater is required"** or **"Failed
   building wheel for mwparserfromhell"** during install (Windows, usually
-  Python 3.14 or newer) — nothing is wrong with your setup. Run
+  a very new Python version) — nothing is wrong with your setup. Run
   `$env:WITH_EXTENSION = "0"` in PowerShell, then repeat the install
   command in the same window, as described in step 3 of
   [Installation](#installation).
