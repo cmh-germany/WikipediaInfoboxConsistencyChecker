@@ -577,6 +577,117 @@ def test_check_passes_target_through_unmodified_url(monkeypatch):
     assert calls["target"] == url
 
 
+# --scan-only flags given with --check are ignored, with one warning line.
+SCAN_ONLY_FLAG_ARGS = {
+    "--limit": ["--limit", "5"],
+    "--output": ["--output", "athletes.html"],
+    "--no-cache": ["--no-cache"],
+    "--overwrite-cache": ["--overwrite-cache"],
+    "--open": ["--open"],
+}
+
+
+def _run_main_with_check_stub(monkeypatch, extra_args, exit_code=main.EXIT_OK):
+    """Runs main() for `--check "Usain Bolt"` plus `extra_args` with
+    run_check/run_scan stubbed out; returns (exit code, run_check calls,
+    run_scan calls)."""
+    monkeypatch.setattr(sys, "argv", ["main.py", "--check", "Usain Bolt", *extra_args])
+    check_calls: list[dict] = []
+    scan_calls: list[dict] = []
+
+    def fake_run_check(target, **kw):
+        check_calls.append(dict(target=target, **kw))
+        return exit_code
+
+    monkeypatch.setattr(main, "run_check", fake_run_check)
+    monkeypatch.setattr(main, "run_scan", _recording_stub(scan_calls))
+    return main.main(), check_calls, scan_calls
+
+
+@pytest.mark.parametrize("flag", SCAN_ONLY_FLAG_ARGS)
+def test_check_warns_about_each_scan_only_flag(monkeypatch, capsys, flag):
+    exit_code, check_calls, scan_calls = _run_main_with_check_stub(
+        monkeypatch, SCAN_ONLY_FLAG_ARGS[flag]
+    )
+    err = capsys.readouterr().err
+    warnings = [line for line in err.splitlines() if line.startswith("Warning:")]
+    assert len(warnings) == 1
+    assert flag in warnings[0]
+    assert "--scan only" in warnings[0]
+    # The check still runs as usual.
+    assert exit_code == main.EXIT_OK
+    assert len(check_calls) == 1
+    assert scan_calls == []
+
+
+def test_check_lists_multiple_scan_only_flags_in_one_warning(monkeypatch, capsys):
+    _run_main_with_check_stub(
+        monkeypatch, ["--output", "athletes.html", "--open", "--limit", "5"]
+    )
+    warnings = [
+        line
+        for line in capsys.readouterr().err.splitlines()
+        if line.startswith("Warning:")
+    ]
+    assert len(warnings) == 1
+    assert "--limit, --output, --open" in warnings[0]
+
+
+def test_check_without_scan_only_flags_prints_no_warning(monkeypatch, capsys):
+    _run_main_with_check_stub(
+        monkeypatch, ["--fail-on", "high", "--include-suppressed"]
+    )
+    captured = capsys.readouterr()
+    assert "Warning" not in captured.err
+    assert "Warning" not in captured.out
+
+
+def test_check_warning_keeps_run_check_exit_code(monkeypatch):
+    exit_code, _, _ = _run_main_with_check_stub(
+        monkeypatch, ["--open"], exit_code=main.EXIT_FINDINGS
+    )
+    assert exit_code == main.EXIT_FINDINGS
+
+
+def test_check_ignores_unwritable_output_path(monkeypatch, tmp_path):
+    # --output is ignored with --check, so a bad path mustn't abort the
+    # check with an --output error.
+    missing_dir_path = str(tmp_path / "missing" / "report.html")
+    exit_code, check_calls, _ = _run_main_with_check_stub(
+        monkeypatch, ["--output", missing_dir_path]
+    )
+    assert exit_code == main.EXIT_OK
+    assert len(check_calls) == 1
+
+
+def test_scan_with_scan_only_flags_prints_no_warning(monkeypatch, capsys):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "main.py",
+            "--scan",
+            *(arg for args in SCAN_ONLY_FLAG_ARGS.values() for arg in args),
+        ],
+    )
+    monkeypatch.setattr(main, "run_scan", lambda **kw: 0)
+    main.main()
+    captured = capsys.readouterr()
+    assert "Warning" not in captured.err
+    assert "Warning" not in captured.out
+
+
+def test_scan_without_output_still_defaults_to_report_html(monkeypatch):
+    # --output defaults to None (so --check can detect it); --scan must
+    # still resolve that to report.html, also for a bare --json.
+    monkeypatch.setattr(sys, "argv", ["main.py", "--scan", "--json"])
+    calls: dict[str, Any] = {}
+    monkeypatch.setattr(main, "run_scan", lambda **kw: calls.update(kw) or 0)
+    main.main()
+    assert calls["output"] == "report.html"
+    assert calls["json_output"].path == Path("report.json")
+
+
 # ---------------------------------------------------------------------
 # run_check: local file / article title / URL / not-found / no-infobox
 # ---------------------------------------------------------------------
