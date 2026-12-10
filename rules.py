@@ -640,11 +640,15 @@ def _is_lowercase_plain_text(
     lowercase words ("ohne", "frei") match the bare-code pattern too, so
     such a value only counts as a (wrongly cased) code if its uppercase
     template is known to exist; otherwise -- including when the lookup
-    was skipped -- it's treated as plain text, not as an unknown code."""
+    was skipped -- it's treated as plain text, not as an unknown code.
+    A value whose template exists as written ("usa" -> 'Vorlage:Usa')
+    renders fine and is a code either way."""
     if codes != [nation] or not nation.islower():
         return False
     if nation_exists is None:
         return True
+    if nation_exists.get(f"Vorlage:{nation}") is True:
+        return False
     return nation_exists.get(f"Vorlage:{nation.upper()}") is not True
 
 
