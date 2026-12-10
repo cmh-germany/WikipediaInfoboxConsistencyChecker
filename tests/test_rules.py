@@ -606,6 +606,22 @@ def test_nation_lowercase_template_call_unknown_stays_unknown():
     assert finding_ids(findings) == {"nation_code_unknown"}
 
 
+@pytest.mark.parametrize("nation", ["{{lc:GER}}", "{{ucfirst:ger}}", "{{#if:x|GER}}"])
+def test_nation_parser_function_is_not_looked_up_or_flagged(nation):
+    # Parser functions/magic words render fine but have no Vorlage: page;
+    # looking them up used to report them as unknown nation codes.
+    assert rules.nation_codes_to_check(nation) == []
+    findings = check(
+        {"nation": nation},
+        nation_exists={"Vorlage:Lc:GER": False, "Vorlage:LC:GER": False},
+    )
+    assert findings == []
+
+
+def test_nation_parser_function_next_to_a_code_checks_only_the_code():
+    assert rules.nation_codes_to_check("{{GDR}}<br />{{lc:GER}}") == ["GDR"]
+
+
 @pytest.mark.parametrize(
     ("codes", "expected"),
     [

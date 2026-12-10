@@ -1603,6 +1603,26 @@ def test_run_check_resolves_lowercase_nation_codes(
         assert expected_id in out
 
 
+@pytest.mark.parametrize("nation", ["{{lc:GER}}", "{{ucfirst:ger}}", "{{#if:x|GER}}"])
+def test_run_check_does_not_look_up_parser_functions(
+    monkeypatch, capsys, tmp_path, nation
+):
+    # Regression test: '{{lc:GER}}' was looked up as 'Vorlage:lc:GER',
+    # found missing and reported as nation_code_unknown although it
+    # renders fine.
+    lookups = _record_template_lookups(monkeypatch)
+    path = tmp_path / "draft.wikitext"
+    path.write_text(
+        f"{{{{Infobox Leichtathlet|nation={nation}}}}}",
+        encoding="utf-8",
+    )
+
+    main.run_check(str(path))
+
+    assert lookups == []
+    assert "nation_" not in capsys.readouterr().out
+
+
 def test_run_check_invalid_titles_are_unchecked_not_flagged(
     monkeypatch, capsys, tmp_path
 ):
