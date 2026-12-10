@@ -871,7 +871,9 @@ documented there keeps working.
   lowercase to be checked at all; mixed case (`Ger`) is treated as plain
   text. A bare all-lowercase value only counts as a code if its uppercase
   template exists, so short lowercase words like `ohne` or `frei` stay
-  low-severity format deviations rather than unknown codes.
+  low-severity format deviations rather than unknown codes. Parser
+  functions and magic words (`{{lc:GER}}`, `{{#if:...}}`) aren't checked
+  at all, since they aren't templates with a page of their own.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look

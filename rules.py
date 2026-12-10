@@ -590,18 +590,25 @@ def check_height_weight_plausibility(ctx):
 _BARE_NATION_CODE_RE = re.compile(r"^([A-Z]{2,4}|[a-z]{2,4})(-\d{3,4})?$")
 
 
+def _is_parser_function(template_name: str) -> bool:
+    """Whether a {{...}} name is a parser function or magic word
+    ("lc:GER", "#if:x") rather than a template. Those render fine but
+    have no Vorlage: page, so looking one up would report a working
+    value as an unknown nation code."""
+    return template_name.startswith("#") or ":" in template_name
+
+
 def nation_codes_to_check(nation):
     """Returns the template-name candidates worth existence-checking for
-    a raw 'nation' field value: extracted {{XXX}} calls, or the value
-    itself if it looks like a bare ISO-3166-1-style code. Shared between
-    check_nation_code and the scan/check drivers, which need the same
-    list to pre-fetch Vorlage: existence via the API (see
-    nation_template_titles)."""
+    a raw 'nation' field value: extracted {{XXX}} calls (minus parser
+    functions and magic words), or the value itself if it looks like a
+    bare ISO-3166-1-style code. Shared between check_nation_code and the
+    scan/check drivers, which need the same list to pre-fetch Vorlage:
+    existence via the API (see nation_template_titles)."""
     if not nation:
         return []
-    codes = extract_template_names(nation)
-    if codes:
-        return codes
+    if template_names := extract_template_names(nation):
+        return [name for name in template_names if not _is_parser_function(name)]
     if _BARE_NATION_CODE_RE.match(nation):
         return [nation]
     return []
@@ -662,6 +669,10 @@ def check_nation_code(ctx):
         return []
 
     codes = nation_codes_to_check(nation)
+    if not codes and extract_template_names(nation):
+        # Only parser functions/magic words ("{{lc:GER}}"): a {{...}}
+        # call like any other, but nothing to look up.
+        return []
     if not codes or _is_lowercase_plain_text(nation, codes, ctx.nation_exists):
         return [
             Finding(
