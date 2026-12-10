@@ -510,9 +510,9 @@ Whenever something is hidden, the console prints a `Filter active: ...`
 line naming the active `--fail-on`/`--disable-rule` settings, and the
 HTML report repeats it in its header, so a filtered report isn't
 mistaken for a cleaner corpus. Since disabled rules aren't run at all,
-disabling `nation_code_unknown` or `discipline_link_unknown` also skips
-the Wikipedia lookups those rules need, which makes a run slightly
-faster.
+disabling `discipline_link_unknown`, or both `nation_code_unknown` and
+`nation_code_wrong_case`, also skips the Wikipedia lookups those rules
+need, which makes a run slightly faster.
 
 ### Suppressing False Positives
 
@@ -582,6 +582,15 @@ Only `rule_id`, `article` and `fingerprint` are used for matching.
 comma after hand-editing, or an unknown rule ID), the run stops with
 exit code 2 and a message naming the problem, rather than silently
 showing every suppressed finding again.
+
+**Nation codes in the wrong letter case.** Codes like `{{ger}}` used to
+be reported as `nation_code_unknown`; if the uppercase template exists,
+they are now reported as `nation_code_wrong_case` instead. A suppression
+you made for the old `nation_code_unknown` finding doesn't cover the new
+one, so it shows up again: fix the code, or suppress the new finding.
+Likewise, suppressing the whole `nation_code_unknown` rule no longer
+skips the nation code lookup on Wikipedia; suppress
+`nation_code_wrong_case` as well for that.
 
 **Seeing suppressed findings anyway.** Add `--include-suppressed`:
 
@@ -669,6 +678,7 @@ flagged:
 | `medal_before_birth` | high | Medal year before birth |
 | `height_implausible` / `weight_implausible` | high | Implausible height/weight |
 | `nation_code_unknown` | high | Unknown nation code |
+| `nation_code_wrong_case` | high | Nation code in the wrong letter case |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |
@@ -882,7 +892,17 @@ documented there keeps working.
   more common real-world form, including multiple codes for athletes who
   changed nationality). Values that are neither (plain text like
   "Philippinen" or a wikilink) are flagged as low-severity format
-  deviations, not as broken.
+  deviations, not as broken. Template names are case-sensitive except for
+  their first letter, so a code like `ger` or `{{ger}}` looks up the
+  missing `Vorlage:Ger`: if the all-uppercase `Vorlage:GER` exists, it's
+  reported as `nation_code_wrong_case` with the correct spelling, otherwise
+  as `nation_code_unknown`. A bare code must be all uppercase or all
+  lowercase to be checked at all; mixed case (`Ger`) is treated as plain
+  text. A bare all-lowercase value only counts as a code if its uppercase
+  template exists, so short lowercase words like `ohne` or `frei` stay
+  low-severity format deviations rather than unknown codes. Parser
+  functions and magic words (`{{lc:GER}}`, `{{#if:...}}`) aren't checked
+  at all, since they aren't templates with a page of their own.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look
@@ -901,7 +921,10 @@ documented there keeps working.
   before and is kept at high severity.
 * The `disziplin` link check only applies to bare, unlinked values -- most
   articles with more than one discipline already hand-write their own
-  wikilinks, which the template doesn't touch.
+  wikilinks, which the template doesn't touch. Like Wikipedia, it ignores
+  the case of the first letter (`weitsprung` links to `Weitsprung`); any
+  other case difference (`100-meter-Lauf`) is reported as
+  `discipline_link_unknown`, without a suggested spelling.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

@@ -78,6 +78,7 @@ RULE_TITLES = {
     "weight_implausible": "Implausible weight",
     "nation_nonstandard_format": "Nation field in a non-standard format",
     "nation_code_unknown": "Unknown nation code",
+    "nation_code_wrong_case": "Nation code in the wrong letter case",
     "discipline_link_unknown": "Unknown discipline link",
     "medal_count_mismatch": "Medal count mismatch",
     "medal_before_birth": "Medal year before birth",
@@ -580,23 +581,75 @@ def check_height_weight_plausibility(ctx):
     return findings
 
 
-_BARE_NATION_CODE_RE = re.compile(r"^[A-Z]{2,4}(-\d{3,4})?$")
+# All-lowercase codes ("ger") count too: the infobox looks them up just
+# the same and they render wrong, so they belong to the wrong-case check
+# rather than to the plain-text format hint -- but only if the uppercase
+# template exists, since short words ("ohne") match as well (see
+# _is_lowercase_plain_text). Mixed case ("Peru") never counts, since that
+# is how country names written as plain text look.
+_BARE_NATION_CODE_RE = re.compile(r"^([A-Z]{2,4}|[a-z]{2,4})(-\d{3,4})?$")
+
+
+def _is_parser_function(template_name: str) -> bool:
+    """Whether a {{...}} name is a parser function or magic word
+    ("lc:GER", "#if:x") rather than a template. Those render fine but
+    have no Vorlage: page, so looking one up would report a working
+    value as an unknown nation code."""
+    return template_name.startswith("#") or ":" in template_name
 
 
 def nation_codes_to_check(nation):
     """Returns the template-name candidates worth existence-checking for
-    a raw 'nation' field value: extracted {{XXX}} calls, or the value
-    itself if it looks like a bare ISO-3166-1-style code. Shared between
-    check_nation_code and the scan/check drivers, which need the same
-    list to pre-fetch Vorlage: existence via the API."""
+    a raw 'nation' field value: extracted {{XXX}} calls (minus parser
+    functions and magic words), or the value itself if it looks like a
+    bare ISO-3166-1-style code. Shared between check_nation_code and the
+    scan/check drivers, which need the same list to pre-fetch Vorlage:
+    existence via the API (see nation_template_titles)."""
     if not nation:
         return []
-    codes = extract_template_names(nation)
-    if codes:
-        return codes
+    if template_names := extract_template_names(nation):
+        return [name for name in template_names if not _is_parser_function(name)]
     if _BARE_NATION_CODE_RE.match(nation):
         return [nation]
     return []
+
+
+# Rule IDs that need the Vorlage: existence lookup for nation codes; the
+# drivers skip that (costly) lookup only if all of them are skipped.
+NATION_EXISTENCE_RULE_IDS = frozenset({"nation_code_unknown", "nation_code_wrong_case"})
+
+
+def nation_template_titles(codes: list[str]) -> list[str]:
+    """Returns the Vorlage: titles to existence-check for the given
+    nation codes: each code as written, plus its all-uppercase spelling
+    when that differs, so check_nation_code can tell a wrong-case code
+    ('{{ger}}', whose 'Vorlage:Ger' doesn't exist while 'Vorlage:GER'
+    does) apart from a truly unknown one."""
+    titles = []
+    for code in codes:
+        titles.append(f"Vorlage:{code}")
+        if (upper_code := code.upper()) != code:
+            titles.append(f"Vorlage:{upper_code}")
+    return titles
+
+
+def _is_lowercase_plain_text(
+    nation: str, codes: list[str], nation_exists: dict | None
+) -> bool:
+    """Whether a bare all-lowercase value is plain text after all. Short
+    lowercase words ("ohne", "frei") match the bare-code pattern too, so
+    such a value only counts as a (wrongly cased) code if its uppercase
+    template is known to exist; otherwise -- including when the lookup
+    was skipped -- it's treated as plain text, not as an unknown code.
+    A value whose template exists as written ("usa" -> 'Vorlage:Usa')
+    renders fine and is a code either way."""
+    if codes != [nation] or not nation.islower():
+        return False
+    if nation_exists is None:
+        return True
+    if nation_exists.get(f"Vorlage:{nation}") is True:
+        return False
+    return nation_exists.get(f"Vorlage:{nation.upper()}") is not True
 
 
 def check_nation_code(ctx):
@@ -609,13 +662,22 @@ def check_nation_code(ctx):
     ("{{GDR}}<br />{{GER}}"). Both forms are valid and checked for
     existence; only values that are neither (plain text / a wikilink,
     e.g. "Philippinen" or "[[NS-Staat|Deutsches Reich]]") deviate from
-    the documented convention, even though they still render fine."""
+    the documented convention, even though they still render fine.
+
+    Template names are case-sensitive except for their first letter, so
+    "{{ger}}" calls the nonexistent 'Vorlage:Ger'. A code that only
+    exists in all-uppercase gets its own, more actionable finding naming
+    the correct spelling instead of nation_code_unknown."""
     nation = ctx.get("nation")
     if not nation:
         return []
 
     codes = nation_codes_to_check(nation)
-    if not codes:
+    if not codes and extract_template_names(nation):
+        # Only parser functions/magic words ("{{lc:GER}}"): a {{...}}
+        # call like any other, but nothing to look up.
+        return []
+    if not codes or _is_lowercase_plain_text(nation, codes, ctx.nation_exists):
         return [
             Finding(
                 "nation_nonstandard_format",
@@ -631,8 +693,29 @@ def check_nation_code(ctx):
         return []
     findings = []
     for code in codes:
-        template_title = f"Vorlage:{code}"
-        if ctx.nation_exists.get(template_title) is False:
+        if ctx.nation_exists.get(f"Vorlage:{code}") is not False:
+            continue
+        upper_code = code.upper()
+        if upper_code != code and ctx.nation_exists.get(f"Vorlage:{upper_code}"):
+            # Name only the code to change, not a full replacement: a call
+            # may carry arguments ("{{ger|1990}}") a rewrite would drop.
+            findings.append(
+                Finding(
+                    "nation_code_wrong_case",
+                    HIGH,
+                    f"nation='{nation}' -- the code '{code}' is in the wrong "
+                    f"letter case: change '{code}' to '{upper_code}' "
+                    f"('Vorlage:{upper_code}' exists, 'Vorlage:{code}' "
+                    "does not).",
+                    params=["nation"],
+                    note=(
+                        "Template names are case-sensitive after the first "
+                        "letter, so the infobox will likely display the raw "
+                        "code instead of a flag/country name."
+                    ),
+                )
+            )
+        else:
             findings.append(
                 Finding(
                     "nation_code_unknown",
@@ -663,6 +746,12 @@ def discipline_candidate(disziplin):
 
 
 def check_discipline_link(ctx):
+    """Flags a bare 'disziplin' value whose article doesn't exist. A
+    lowercase first letter ("weitsprung") is fine, since Wikipedia
+    ignores that letter's case and the lookup resolves it the same way.
+    Any other case difference ("100-meter-Lauf") is a different, usually
+    missing page and reported as unknown: unlike nation codes, there's
+    no single obvious correct spelling to suggest."""
     disziplin = discipline_candidate(ctx.get("disziplin"))
     if not disziplin or ctx.discipline_exists is None:
         return []
@@ -841,7 +930,9 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         for label in ("height", "weight")
         for kind in ("comma_format", "not_numeric", "implausible")
     ),
-    check_nation_code: frozenset({"nation_nonstandard_format", "nation_code_unknown"}),
+    check_nation_code: frozenset(
+        {"nation_nonstandard_format", *NATION_EXISTENCE_RULE_IDS}
+    ),
     check_discipline_link: frozenset({"discipline_link_unknown"}),
     check_medal_count_mismatch: frozenset({"medal_count_mismatch"}),
     check_medal_year_before_birth: frozenset(

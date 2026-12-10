@@ -273,18 +273,35 @@ def fetch_pages_content_and_categories(session, titles):
 def templates_exist(session, template_titles):
     """Checks, for a list of template titles (e.g. 'Vorlage:GER'), whether
     the page exists. Returns {title: bool}. Mirrors the {{#ifexist:}}
-    check that the infobox itself performs for the 'nation' field."""
+    check that the infobox itself performs for the 'nation' field.
+
+    The result is keyed by the titles exactly as requested: like
+    fetch_pages_content_and_categories, each one is NFC-normalized and
+    resolved through the API's 'normalized' mapping, since the API
+    answers under the normalized title ('Vorlage:ger' comes back as
+    'Vorlage:Ger'). Looking up the requested title directly would miss
+    and silently treat it as unchecked.
+
+    Titles the API marks 'invalid' (e.g. 'Vorlage:#if:x') carry no
+    'missing' key either, so they're left out like any other unchecked
+    title rather than counted as existing."""
     unique_titles = sorted(set(template_titles))
     exists = {}
     for i in range(0, len(unique_titles), BATCH_SIZE):
         batch = unique_titles[i : i + BATCH_SIZE]
+        nfc_titles = {title: unicodedata.normalize("NFC", title) for title in batch}
         params = {
             "action": "query",
-            "titles": "|".join(batch),
+            "titles": "|".join(nfc_titles[title] for title in batch),
         }
         query = _api_query(session, params)
-        for title, page in query.get("pages", {}).items():
-            exists[title] = not page.get("missing", False)
+        pages = query.get("pages", {})
+        normalized = {n["from"]: n["to"] for n in query.get("normalized", [])}
+        for title in batch:
+            nfc_title = nfc_titles[title]
+            page = pages.get(normalized.get(nfc_title, nfc_title))
+            if page is not None and not page.get("invalid", False):
+                exists[title] = not page.get("missing", False)
     return exists
 
 
