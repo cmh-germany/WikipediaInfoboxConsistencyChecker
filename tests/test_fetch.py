@@ -13,6 +13,7 @@ import email.utils
 import glob
 import json
 import os
+import re
 import time
 import types
 
@@ -20,6 +21,7 @@ import pytest
 import requests
 
 import fetch
+import version
 
 
 @pytest.fixture
@@ -29,6 +31,20 @@ def cache_file(tmp_path, monkeypatch):
     path = os.path.join(tmp_path, "cache.json")
     monkeypatch.setattr(fetch, "CACHE_FILE", path)
     return path
+
+
+def test_session_user_agent_carries_contact_url():
+    # Without contact info Wikimedia rate-limits the tool to 10
+    # requests/minute (issue #126), so the URL must reach every request.
+    # Checks the whole "<client>/<version> (<contact>; ...) <library>/<version>"
+    # shape Wikimedia's User-Agent policy asks for, not just that the URL
+    # appears somewhere.
+    user_agent = fetch.get_session().headers["User-Agent"]
+    pattern = (
+        rf"WikipediaInfoboxConsistencyChecker/{re.escape(version.__version__)} "
+        rf"\({re.escape(fetch.PROJECT_URL)}; [^)]*\) python-requests/\S+"
+    )
+    assert re.fullmatch(pattern, user_agent), user_agent
 
 
 def test_load_cache_returns_empty_dict_when_file_absent(cache_file):

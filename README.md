@@ -619,6 +619,15 @@ on the same computer. If the servers stay overloaded after several
 attempts, the run stops with
 `Wikipedia's servers are currently overloaded (maxlag) -- please try again in a few minutes.`
 
+Every request identifies the tool with a User-Agent that includes this
+project's GitHub URL as contact information. Wikimedia's
+[API rate limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits)
+allow such identified tools 200 requests per minute, but only 10 to
+clients without contact information. If you run a modified copy of the
+tool, set `fetch.PROJECT_URL` to your own URL (or an email address), so
+Wikimedia can contact whoever actually runs it, but always keep some
+contact information there.
+
 This coordination only works between runs on the **same computer**.
 Separate machines — e.g. several CI jobs running in parallel — don't
 know about each other, so please don't fan a scan out across many
@@ -840,6 +849,8 @@ documented there keeps working.
 * `templates/` -- HTML templates used by `report.py` (`string.Template`,
   `$placeholder` syntax)
 * `main.py` -- command-line entry point
+* `version.py` -- the tool's version number (`--version`, report
+  metadata, User-Agent)
 * `tests/` -- automated test suite (pytest), see [Running Tests](#running-tests)
 * `.github/workflows/ci.yml` -- GitHub Actions workflow running lint, type
   checks, and tests on every push and pull request
