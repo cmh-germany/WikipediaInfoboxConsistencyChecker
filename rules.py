@@ -697,14 +697,14 @@ def check_nation_code(ctx):
             continue
         upper_code = code.upper()
         if upper_code != code and ctx.nation_exists.get(f"Vorlage:{upper_code}"):
-            # Suggest the form it was written in, so it can be copied as is.
-            suggestion = upper_code if codes == [nation] else f"{{{{{upper_code}}}}}"
+            # Name only the code to change, not a full replacement: a call
+            # may carry arguments ("{{ger|1990}}") a rewrite would drop.
             findings.append(
                 Finding(
                     "nation_code_wrong_case",
                     HIGH,
                     f"nation='{nation}' -- the code '{code}' is in the wrong "
-                    f"letter case: write '{suggestion}' instead "
+                    f"letter case: change '{code}' to '{upper_code}' "
                     f"('Vorlage:{upper_code}' exists, 'Vorlage:{code}' "
                     "does not).",
                     params=["nation"],

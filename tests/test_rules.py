@@ -526,14 +526,12 @@ def test_nation_code_wrong_case_is_flagged(nation):
 @pytest.mark.parametrize(
     ("nation", "suggestion"),
     [
-        ("{{ger}}", "write '{{GER}}' instead"),
-        ("{{Ger}}", "write '{{GER}}' instead"),
-        ("ger", "write 'GER' instead"),
+        ("{{ger}}", "change 'ger' to 'GER'"),
+        ("{{Ger}}", "change 'Ger' to 'GER'"),
+        ("ger", "change 'ger' to 'GER'"),
     ],
 )
-def test_nation_wrong_case_suggestion_keeps_the_written_form(nation, suggestion):
-    # A template call gets a template call as suggestion, a bare code a
-    # bare code, so the fix can be copied as is.
+def test_nation_wrong_case_suggestion_names_the_code_to_change(nation, suggestion):
     code = nation.strip("{}")
     findings = check(
         {"nation": nation},
