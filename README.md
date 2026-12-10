@@ -837,6 +837,8 @@ documented there keeps working.
 * `templates/` -- HTML templates used by `report.py` (`string.Template`,
   `$placeholder` syntax)
 * `main.py` -- command-line entry point
+* `version.py` -- the tool's version number (`--version`, report
+  metadata, User-Agent)
 * `tests/` -- automated test suite (pytest), see [Running Tests](#running-tests)
 * `.github/workflows/ci.yml` -- GitHub Actions workflow running lint, type
   checks, and tests on every push and pull request
