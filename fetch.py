@@ -19,6 +19,7 @@ from typing import Any
 import requests
 
 import throttle
+from version import __version__
 
 API_URL = "https://de.wikipedia.org/w/api.php"
 
@@ -30,8 +31,8 @@ PROJECT_URL = "https://github.com/cmh-germany/WikipediaInfoboxConsistencyChecker
 # (10 requests/minute instead of 200), which stalls every scan on HTTP 429
 # -- see https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits.
 USER_AGENT = (
-    f"WikipediaInfoboxConsistencyChecker ({PROJECT_URL}; local consistency "
-    f"checker, no bot flag) python-requests/{requests.__version__}"
+    f"WikipediaInfoboxConsistencyChecker/{__version__} ({PROJECT_URL}; local "
+    f"consistency checker, no bot flag) python-requests/{requests.__version__}"
 )
 
 # Real page title on German Wikipedia -- do not translate.

@@ -45,8 +45,7 @@ import parse
 import report
 import rules
 import suppress
-
-__version__ = "0.4"
+from version import __version__
 
 # Process exit codes. EXIT_ERROR deliberately matches argparse's own
 # exit code for invalid arguments, so CI can treat "the tool couldn't do
