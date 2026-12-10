@@ -597,6 +597,18 @@ def test_nation_lowercase_bare_code_with_existing_uppercase_is_wrong_case():
     assert finding_ids(findings) == {"nation_code_wrong_case"}
 
 
+@pytest.mark.parametrize("uppercase_exists", [True, False])
+def test_nation_lowercase_bare_code_existing_as_written_no_finding(uppercase_exists):
+    # 'usa' resolves to the existing 'Vorlage:Usa', so it renders fine and
+    # is neither plain text nor a wrongly cased code -- like '{{Ger}}'
+    # when 'Vorlage:Ger' exists.
+    findings = check(
+        {"nation": "usa"},
+        nation_exists={"Vorlage:usa": True, "Vorlage:USA": uppercase_exists},
+    )
+    assert findings == []
+
+
 def test_nation_lowercase_template_call_unknown_stays_unknown():
     # Only bare values fall back to plain text; a {{...}} call is a code.
     findings = check(
