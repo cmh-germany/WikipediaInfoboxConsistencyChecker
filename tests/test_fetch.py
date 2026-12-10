@@ -31,6 +31,14 @@ def cache_file(tmp_path, monkeypatch):
     return path
 
 
+def test_session_user_agent_carries_contact_url():
+    # Without contact info Wikimedia rate-limits the tool to 10
+    # requests/minute (issue #126), so the URL must reach every request.
+    user_agent = fetch.get_session().headers["User-Agent"]
+    assert fetch.PROJECT_URL in user_agent
+    assert user_agent.startswith("WikipediaInfoboxConsistencyChecker")
+
+
 def test_load_cache_returns_empty_dict_when_file_absent(cache_file):
     assert fetch.load_cache() == {}
 
