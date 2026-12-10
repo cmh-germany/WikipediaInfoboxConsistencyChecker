@@ -540,6 +540,18 @@ def test_nation_wrong_case_suggestion_names_the_code_to_change(nation, suggestio
     assert suggestion in finding_by_id(findings, "nation_code_wrong_case").message
 
 
+def test_nation_wrong_case_message_keeps_template_arguments():
+    # Regression test: '{{ger|1990}}' was told to "write '{{GER}}'
+    # instead", which drops the '|1990' argument when pasted.
+    findings = check(
+        {"nation": "{{ger|1990}}"},
+        nation_exists={"Vorlage:ger": False, "Vorlage:GER": True},
+    )
+    message = finding_by_id(findings, "nation_code_wrong_case").message
+    assert "change 'ger' to 'GER'" in message
+    assert "{{GER}}" not in message
+
+
 def test_nation_lowercase_code_unknown_in_any_case_is_flagged_as_unknown():
     findings = check(
         {"nation": "{{zzz}}"},
