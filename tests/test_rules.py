@@ -234,6 +234,16 @@ def test_death_date_in_future_far_typo_year_is_flagged():
     assert "death_date_in_future" in finding_ids(check(params))
 
 
+def test_impossible_birth_date_produces_no_date_comparison_finding():
+    # Regression test for issue #26: "29. Februar 2023" doesn't exist,
+    # so it's unparseable and no comparison is made with it -- unlike
+    # the valid leap day below, which is compared as usual.
+    invalid = {"geburtstag": "29. Februar 2023", "sterbedatum": "2023-01-01"}
+    assert "death_date_before_birth_date" not in finding_ids(check(invalid))
+    valid = {"geburtstag": "29. Februar 2024", "sterbedatum": "2024-01-01"}
+    assert "death_date_before_birth_date" in finding_ids(check(valid))
+
+
 def test_birth_date_in_future_far_typo_year_is_flagged():
     params = {"geburtstag": "2233-01-01"}
     assert "birth_date_in_future" in finding_ids(check(params))

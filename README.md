@@ -888,7 +888,9 @@ documented there keeps working.
   2015`, common in `karriereende`/`update`) and more exotic `{{DATUM|...}}`
   calls are not recognized -- in that case the affected rule is silently
   skipped for that article (no false positive, but also no check
-  performed).
+  performed). The same goes for dates that don't exist in the calendar,
+  such as `2020-13-45`, `31. Februar 1995` or `29. Februar 2023`: they
+  are treated as unrecognized rather than as a (bogus) date.
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
