@@ -3,7 +3,6 @@ wikitext, and provides a small helper to parse (possibly incomplete)
 date values."""
 
 import calendar
-import html
 import re
 from collections import namedtuple
 from datetime import date
@@ -140,66 +139,94 @@ def _iter_medal_entries(value):
 # not real medals: the first modern Olympics were in 1896.
 MEDAL_YEAR_MIN = 1800
 MEDAL_YEAR_MAX = 2099
-# A whole number: either digits grouped in thousands ("10.000", "10 000",
-# never a year) or a plain run of digits, never part of a longer one
-# ("20190" is one number, not the year 2019 plus a 0).
+# A whole number: either digits grouped in thousands ("10.000",
+# "10&#160;000", never a year) or a plain run of digits, never part of a
+# longer one ("20190" is one number, not the year 2019 plus a 0).
 _NUMBER_RE = re.compile(
-    r"(?<![0-9])(?:(?P<grouped>[0-9]{1,3}(?:[.\s][0-9]{3})+)|(?P<run>[0-9]+))(?![0-9])"
+    r"(?<![0-9])(?:(?P<grouped>[0-9]{1,3}(?:[.   ][0-9]{3})+)"
+    r"|(?P<run>[0-9]+))(?![0-9])"
 )
-# A length unit right after a number makes it a distance ("1500 m",
-# "400-m-Hürden", "10 km", "800 Meter"), not a year.
-_DISTANCE_UNIT_RE = re.compile(r"\s?-?\s?(?:m|km|Meter)\b")
+# A unit right after a number makes it a distance ("1500 m",
+# "400-m-Hürden", "10 km", "100 mH", "880 yd") or an image size
+# ("100px"), not a year.
+_UNIT_RE = re.compile(r"\s?-?\s?(?:m|mH|km|Kilometer|Meter|yd|Meilen?|px)\b")
+_FILE_LINK_PREFIXES = ("datei:", "file:", "bild:", "image:")
 
 
-def _medal_entry_text(value: Any) -> str:
-    """The plain text a medal entry's "Jahr Ort" argument renders as:
-    without refs, comments, tag attributes ('<span style="color:#808080">'),
-    link targets and HTML entities ("&#160;"), so none of their digits
-    pose as a year. Templates keep their arguments' text, since some
-    entries wrap the year in one ("{{CAN|...|2=1976 Montreal}}"), except
-    {{0}}, which only pads with invisible zeros."""
-    code = mwparserfromhell.parse(_text_without_refs(value))
-    for tmpl in list(code.filter_templates(recursive=False)):
-        if _normalize_template_name(tmpl.name) == "0":
-            code.remove(tmpl)
-    return html.unescape(code.strip_code(keep_template_params=True))
+def _plain_text(code: Any) -> str:
+    """Renders parsed wikitext down to the text a reader sees, for
+    picking out a medal year. Tags and templates are replaced by spaces
+    around their text, so neither tag nor template boundaries glue digits
+    together ("2008<br />2012", "Doha 2019{{FN|1}}"). Dropped entirely:
+    refs, <sup> footnote markers, comments, tag attributes
+    ('<span style="color:#808080">'), link targets, image links ("100px")
+    and the {{0}} spacer, which only pads with invisible zeros. Templates
+    otherwise keep their arguments' text, since some entries wrap the
+    year in one ("{{CAN|...|2=1976 Montreal}}")."""
+    parts: list[str] = []
+    for node in code.nodes:
+        match node:
+            case mwparserfromhell.nodes.Text():
+                parts.append(str(node))
+            case mwparserfromhell.nodes.HTMLEntity():
+                parts.append(node.normalize())
+            case mwparserfromhell.nodes.Tag():
+                tag = str(node.tag).strip().lower()
+                if tag not in ("ref", "sup") and node.contents:
+                    parts.append(f" {_plain_text(node.contents)} ")
+                else:
+                    parts.append(" ")
+            case mwparserfromhell.nodes.Wikilink():
+                title = str(node.title).strip()
+                if not title.lower().startswith(_FILE_LINK_PREFIXES):
+                    parts.append(_plain_text(node.text or node.title))
+            case mwparserfromhell.nodes.Template():
+                if _normalize_template_name(node.name) != "0":
+                    args = " ".join(_plain_text(p.value) for p in node.params)
+                    parts.append(f" {args} ")
+            case mwparserfromhell.nodes.ExternalLink():
+                parts.append(f" {_plain_text(node.title)} " if node.title else " ")
+            case _:
+                parts.append(" ")  # comments, headings, ...
+    return "".join(parts)
 
 
 def _medal_year_candidate(text: str) -> str | None:
     """The number in a medal entry's text that stands for its year: the
     first year from MEDAL_YEAR_MIN to MEDAL_YEAR_MAX. Only if there is
-    none, the first number of 3 or more digits, as an implausible year (a
-    typo like "2105", "205" or "20190"). Distances ("4×400 m",
-    "3000 m Hindernis") and numbers grouped in thousands ("10.000") are
-    never a year, and shorter numbers are counts or days ("12-mal: 1977",
-    "1.-3. Juli 2019"), so all of these are skipped."""
+    none, the first other 4-digit number, as an implausible year (a typo
+    like "2105" or "1799"). Distances ("4×400 m", "3000 m Hindernis"),
+    image sizes and numbers grouped in thousands ("10.000") are never a
+    year. Numbers of any other length aren't reported either: they're
+    counts or days ("12-mal: 1977", "1.-3. Juli 2019"), and a 3- or
+    5-digit number is too often something else to call it a typo'd year."""
     runs = [
         match.group("run")
         for match in _NUMBER_RE.finditer(text)
-        if match.group("run") and not _DISTANCE_UNIT_RE.match(text, match.end())
+        if match.group("run") and not _UNIT_RE.match(text, match.end())
     ]
     if year := next((run for run in runs if _is_plausible_medal_year(run)), None):
         return year
-    return next((run for run in runs if len(run) >= 3), None)
+    return next((run for run in runs if len(run) == 4), None)
 
 
 def _medal_year_candidates(value: str) -> list[str]:
-    """The year of each medal entry (see _medal_year_candidate), as the
-    raw digit string (an absurdly long digit run can't safely go through
-    int()). Entries without one (a place only, free text) are skipped.
+    """The year of each medal entry (see _medal_year_candidate), as a
+    digit string. Entries without one (a place only, free text) are
+    skipped.
 
     Ignores the discipline/event text and link targets entirely, which
     can otherwise contain unrelated numbers that merely look like years
     (e.g. a typo such as "1950 m Staffel", or a link target like
     "...von 1951 bis 1990..."). Takes only one number per entry, after
-    dropping <ref>s and comments (see _medal_entry_text): a citation's
+    dropping <ref>s and comments (see _plain_text): a citation's
     access date ("abgerufen am 2. März 2015") or a later number in the
     place name would otherwise pose as an extra, later medal. Not
     necessarily a leading number, since most entries put the place first
     ("Leipzig 1986")."""
     candidates: list[str] = []
     for _color, year_place, _discipline in _iter_medal_entries(value):
-        text = _medal_entry_text(year_place.value)
+        text = _plain_text(year_place.value)
         if (candidate := _medal_year_candidate(text)) is not None:
             candidates.append(candidate)
     return candidates
@@ -212,8 +239,8 @@ def _is_plausible_medal_year(digits: str) -> bool:
 def extract_medal_years(value: str) -> list[int]:
     """The plausible medal year of each medal entry (see
     _medal_year_candidates for which number counts as an entry's year).
-    Implausible ones (e.g. "2105", "205", "1799") are left out, so rules
-    comparing medal years with other dates never reason about a typo;
+    Implausible ones (e.g. 2105, 1799) are left out, so rules comparing
+    medal years with other dates never reason about a typo;
     extract_implausible_medal_years reports them instead (issue #24)."""
     return [
         int(digits)
@@ -222,12 +249,11 @@ def extract_medal_years(value: str) -> list[int]:
     ]
 
 
-def extract_implausible_medal_years(value: str) -> list[str]:
-    """The medal entries' years that can't be real (not 4 digits, or
-    outside MEDAL_YEAR_MIN-MEDAL_YEAR_MAX), as raw digit strings; the
-    counterpart of extract_medal_years."""
+def extract_implausible_medal_years(value: str) -> list[int]:
+    """The medal entries' 4-digit years outside
+    MEDAL_YEAR_MIN-MEDAL_YEAR_MAX; the counterpart of extract_medal_years."""
     return [
-        digits
+        int(digits)
         for digits in _medal_year_candidates(value)
         if not _is_plausible_medal_year(digits)
     ]

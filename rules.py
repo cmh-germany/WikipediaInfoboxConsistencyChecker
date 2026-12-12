@@ -855,14 +855,15 @@ def check_medal_count_mismatch(ctx):
 
 
 def check_medal_year_implausible(ctx: Context) -> list[Finding]:
-    """Flags medal entries whose year can't be real (e.g. "2105", "205",
-    "1799"): almost certainly a typo, which the rules comparing medal
-    years with other dates skip rather than reason about. Medium, since
-    the year is wrong but nothing else in the infobox contradicts it."""
+    """Flags medal entries whose year can't be real (e.g. 2105, 1799):
+    almost certainly a typo, which the rules comparing medal years with
+    other dates skip rather than reason about. Medium, since the year is
+    wrong but nothing else in the infobox contradicts it. Only 4-digit
+    years count (see parse._medal_year_candidate)."""
     years = extract_implausible_medal_years(ctx.get("medaillen"))
     if not years:
         return []
-    shown = ", ".join(year if len(year) <= 10 else f"{year[:10]}..." for year in years)
+    shown = ", ".join(str(year) for year in years)
     subject = (
         f"Medal entry year {shown} is not a plausible year"
         if len(years) == 1
