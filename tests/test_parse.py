@@ -172,6 +172,22 @@ def test_extract_medal_years_ignores_number_in_link_target():
     assert parse.extract_medal_years(value) == [1986]
 
 
+def test_extract_medal_years_ignores_years_in_refs_and_comments():
+    # Regression test: a citation's access date used to count as an
+    # extra (later) medal year and could fake a career_end_before_medal.
+    value = (
+        "{{Medaillen Sommersport|"
+        "Gold|2008 Peking<ref>Ergebnisse, abgerufen am 2. März 2015</ref>|100 m|"
+        "Silber|<!-- 2016 -->2009 Berlin|200 m}}"
+    )
+    assert parse.extract_medal_years(value) == [2008, 2009]
+
+
+def test_extract_medal_years_takes_only_first_year_per_entry():
+    value = "{{Medaillen Sommersport|Gold|2008 Stadion 2012|100 m}}"
+    assert parse.extract_medal_years(value) == [2008]
+
+
 def test_extract_medal_years_empty_value():
     assert parse.extract_medal_years("") == []
 
@@ -480,6 +496,9 @@ def test_single_year_date_range_one_year(value, expected):
     "value",
     [
         "2004/05",
+        "2004/5",
+        "2004–5",
+        "1999/0",
         "2004/2005",
         "2004-05",
         "2004 (Halle), 2006 (Freiluft)",
