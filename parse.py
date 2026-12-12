@@ -157,14 +157,14 @@ def extract_medal_years(value):
     some entries put the place first ("Leipzig 1986")."""
     years: list[int] = []
     for _color, year_place, _discipline in _iter_medal_entries(value):
-        if match := re.search(r"\d{4}", _year_place_text(year_place.value)):
+        if match := re.search(r"\d{4}", _text_without_refs(year_place.value)):
             years.append(int(match.group(0)))
     return years
 
 
-def _year_place_text(value: Any) -> str:
-    """The visible text of a medal entry's "Jahr Ort" argument, without
-    <ref>...</ref> footnotes and HTML comments."""
+def _text_without_refs(value: Any) -> str:
+    """The visible text of a value (e.g. a medal entry's "Jahr Ort"
+    argument), without <ref>...</ref> footnotes and HTML comments."""
     code = mwparserfromhell.parse(str(value))
     for node in list(code.filter_tags(recursive=False)):
         if str(node.tag).strip().lower() == "ref":
