@@ -866,16 +866,66 @@ def test_medal_implausibly_young_is_flagged():
     assert finding_by_id(findings, "medal_implausibly_young").severity == "low"
 
 
-def test_medal_year_before_birth_typo_outside_old_extraction_window_is_flagged():
-    # Regression test, same root cause as issue #23: a typo like "1023"
-    # (meant "2023") falls outside the 18xx/19xx/20xx range
-    # extract_medal_years used to restrict itself to, so it was
-    # silently never extracted and this rule never fired.
+@pytest.mark.parametrize("year", ["2105", "205", "1799", "1023"])
+def test_implausible_medal_year_is_flagged(year):
+    # Issue #24: a typo'd medal year is reported as such, instead of
+    # being silently dropped or compared with the birth date (a "1023"
+    # used to show up as medal_before_birth).
     params = {
         "geburtstag": "2000-01-01",
-        "medaillen": "{{Medaillen Sommersport|Gold|1023 Testort|100 m}}",
+        "medaillen": f"{{{{Medaillen Sommersport|Gold|{year} Testort|100 m}}}}",
     }
-    assert "medal_before_birth" in finding_ids(check(params))
+    findings = check(params)
+    assert finding_ids(findings) == {"medal_year_implausible"}
+    finding = finding_by_id(findings, "medal_year_implausible")
+    assert finding.severity == "medium"
+    assert finding.params == ["medaillen"]
+    assert finding.message == (
+        f"Medal entry year {year} is not a plausible year (expected 1800-2099)."
+    )
+
+
+def test_several_implausible_medal_years_in_one_finding():
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2105 Doha|100 m|Silber|Rom 205|200 m}}"
+        )
+    }
+    findings = check(params)
+    assert [f.rule_id for f in findings] == ["medal_year_implausible"]
+    assert findings[0].message.startswith("Medal entry years 2105, 205 are not")
+
+
+def test_implausible_huge_medal_year_is_shortened_in_message():
+    params = {"medaillen": "{{Medaillen Sommersport|Gold|" + "9" * 5000 + "|100 m}}"}
+    finding = finding_by_id(check(params), "medal_year_implausible")
+    assert "9999999999..." in finding.message
+    assert len(finding.message) < 100
+
+
+@pytest.mark.parametrize(
+    "year_place", ["1800 Testort", "Testort 2008", "2099 Testort", "Winnipeg", ""]
+)
+def test_plausible_or_missing_medal_year_not_flagged(year_place):
+    params = {
+        "medaillen": f"{{{{Medaillen Sommersport|Gold|{year_place}|100 m}}}}",
+    }
+    assert "medal_year_implausible" not in finding_ids(check(params))
+
+
+def test_medal_year_rules_ignore_implausible_year():
+    # The 2105 typo must neither be the latest medal (career end 2010
+    # would look premature) nor the earliest (a "1023" would precede the
+    # birth); only the plausible 2008 counts, which is fine.
+    params = {
+        "geburtstag": "1990-01-01",
+        "karriereende": "2010",
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2105 Peking|100 m"
+            "|Gold|2008 Peking|200 m|Silber|1023 Rom|100 m}}"
+        ),
+    }
+    assert finding_ids(check(params)) == {"medal_year_implausible"}
 
 
 def test_medal_years_real_bolt_plausible_no_finding(bolt_params):

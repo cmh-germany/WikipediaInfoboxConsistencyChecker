@@ -192,14 +192,75 @@ def test_extract_medal_years_empty_value():
     assert parse.extract_medal_years("") == []
 
 
-def test_extract_medal_years_implausible_typo_year_still_extracted():
-    # Regression test, same root cause as issue #23: extract_medal_years
-    # used to only match years starting with 18/19/20
-    # ("(1[89]\\d{2}|20\\d{2})"), so a transposed-digit typo like "1023"
-    # (meant "2023") was silently dropped instead of being extracted
-    # and later flagged by check_medal_year_before_birth.
-    value = "{{Medaillen Sommersport|Gold|1023 Doha|Weitsprung}}"
-    assert parse.extract_medal_years(value) == [1023]
+@pytest.mark.parametrize(
+    "year_place",
+    [
+        "2105 Doha",
+        "205 Doha",
+        "1799 Doha",
+        "1023 Doha",
+        "20190 Doha",  # used to be read as 2019
+        "Doha 2105",  # place first, as in most real entries
+        "[[Doha 2105]]",
+    ],
+)
+def test_implausible_medal_year_is_reported_not_extracted(year_place):
+    # Issue #24: a typo'd medal year must surface as its own finding
+    # rather than be silently dropped, or be fed as a real year into the
+    # rules comparing medal years with the birth date or career end.
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert parse.extract_medal_years(value) == []
+    assert len(parse.extract_implausible_medal_years(value)) == 1
+
+
+@pytest.mark.parametrize(
+    "year_place",
+    ["1800 Paris", "1896 Athen", "Leipzig 1986", "2099 Doha", "1.–3. Juli 2019 Doha"],
+)
+def test_plausible_medal_year_is_extracted_not_reported(year_place):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert len(parse.extract_medal_years(value)) == 1
+    assert parse.extract_implausible_medal_years(value) == []
+
+
+@pytest.mark.parametrize(
+    "year_place",
+    [
+        "Winnipeg",  # place only (real entry: Kellie Suttle)
+        "unbekannt",
+        "",
+        "12-mal",  # a count, not a year
+        "<ref>abgerufen 2105</ref>",  # only digits are in a ref
+    ],
+)
+def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert parse.extract_medal_years(value) == []
+    assert parse.extract_implausible_medal_years(value) == []
+
+
+def test_medal_year_after_short_count_is_used():
+    # Real entry (Harald Schmid): a count prefix before the years.
+    value = "{{Medaillen Sommersport|Gold|12-mal:<br />1977, 1978, 1980|400 m Hürden}}"
+    assert parse.extract_medal_years(value) == [1977]
+    assert parse.extract_implausible_medal_years(value) == []
+
+
+def test_extract_implausible_medal_years_mixed_entries():
+    value = (
+        "{{Medaillen Sommersport|Gold|2105 Doha|100 m|Silber|2009 Berlin|200 m"
+        "|Bronze|Rom 205|400 m|Gold|Winnipeg|800 m}}"
+    )
+    assert parse.extract_medal_years(value) == [2009]
+    assert parse.extract_implausible_medal_years(value) == ["2105", "205"]
+
+
+def test_extract_implausible_medal_years_huge_digit_run_does_not_crash():
+    # Python 3.11+'s int() refuses digit runs beyond 4300 digits by
+    # default; such a run is returned as a string, never converted.
+    value = "{{Medaillen Sommersport|Gold|" + "9" * 5000 + " Doha|100 m}}"
+    assert parse.extract_medal_years(value) == []
+    assert parse.extract_implausible_medal_years(value) == ["9" * 5000]
 
 
 def test_extract_medal_years_huge_digit_param_name_does_not_crash():
