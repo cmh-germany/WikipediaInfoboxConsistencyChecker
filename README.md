@@ -670,6 +670,7 @@ flagged:
 | `national_squad_before_birth` | very high | National squad year before birth |
 | `height_comma_format` / `weight_comma_format` | very high | Height/weight uses a comma instead of a plain number |
 | `update_date_in_future` | high | Update date in the future |
+| `date_impossible` | high | Date that doesn't exist in the calendar |
 | `status_deceased_without_death_date` | high | Deceased status without a death date |
 | `deceased_but_living_person_category` | high | Deceased but still in the living-people category |
 | `career_end_despite_active` | high | Career end given despite active status |
@@ -686,6 +687,7 @@ flagged:
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |
 | `career_end_despite_paused` | low | Career end given despite paused status |
 | `national_squad_implausibly_young` | low | Implausibly young national squad start |
+| `date_unparseable` | low | Date that could not be interpreted |
 | `medal_implausibly_young` | low | Implausibly young age at first medal |
 | `caption_without_image` | low | Image caption given without an image |
 | `status_code_spelled_out` | low | Status code spelled out instead of abbreviated |
@@ -698,6 +700,18 @@ aktiv`, `pausierend`, `unbekannt`, `verstorben`, `zurückgetreten`, in
 any capitalization) exactly like its single-letter code, so e.g.
 `status=verstorben` without a death date is still reported; the spelling
 itself is flagged separately as `status_code_spelled_out`.
+
+The date fields (`geburtstag`, `sterbedatum`, `karriereende`,
+`nationalkader`, `update`) are read as described under
+[Known Limitations](#known-limitations). A non-empty value that none of
+the rules can read a date from is reported, since every date-based rule
+silently skips it: as `date_impossible` if it's written as a date that
+doesn't exist (`31. Februar 1995`), otherwise as `date_unparseable`
+(e.g. `update=Karriereende`, or `19. August` without a year). The latter
+is worded cautiously, since the value may just be in a format the tool
+doesn't know yet. Some values are fine on purpose and not reported: `?`
+for unknown, an approximate date (`um 1914`, `ca. 1990`), and a numeric
+date (`13.01.2017`).
 
 The former `missing_birthplace` rule was removed in v0.4: missing data
 isn't a consistency error. `--disable-rule missing_birthplace` or a
@@ -890,10 +904,12 @@ documented there keeps working.
   a plain year. Numeric dates (`13.01.2017`), approximate dates (`um
   1914`), abbreviated month names (`Jan. 2015`) and more exotic
   `{{DATUM|...}}` calls are not recognized -- in that case the affected
-  rules are silently skipped for that article (no false positive, but
-  also no check performed). The same goes for dates that don't exist in the calendar,
-  such as `2020-13-45`, `31. Februar 1995` or `29. Februar 2023`: they
-  are treated as unrecognized rather than as a (bogus) date.
+  rules are skipped for that article (no false positive, but also no
+  check performed). Numeric and approximate dates are not reported as
+  `date_unparseable` either, since they are fine on purpose; other
+  unrecognized values are. Dates that don't exist in the calendar, such
+  as `2020-13-45`, `31. Februar 1995` or `29. Februar 2023`, are not
+  read as a (bogus) date but reported as `date_impossible`.
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
@@ -998,6 +1014,16 @@ alongside #23:
   "Jänner"/"Feber" (January/February) -- e.g. Herma Bauma's
   `geburtstag = 23. Jänner 1915` failed to parse at all, silently disabling
   every date-based rule for that article.
+
+**`date_unparseable`/`date_impossible` (issue #39):** validated against
+1,473 cached articles. Of their non-empty date fields, 24 couldn't be
+read before month-and-year parsing was added; 11 of them were month and
+year without a day (`Juni 2021`, `Ende Februar 2025`), which now parse
+without any new finding from the other rules. Of the remaining 13, 3 are
+reported (`update=Karriereende` twice, `update=19. August` without a
+year). Not reported: `?` (4), `um 1914` (1) and numeric dates like
+`13.01.2017` (5, all in `update`). No impossible calendar date occurred
+in the sample, so `date_impossible` is covered by the tests only.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

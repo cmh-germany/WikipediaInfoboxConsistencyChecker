@@ -383,13 +383,9 @@ def _calendar_date_parts(year: int, month: int, day: int) -> DateParts | None:
     return DateParts(year, month, day)
 
 
-def parse_date(value):
-    """Tries to extract a DateParts tuple from an infobox date value
-    (free text, ISO date, or a {{DATUM|...}} template call), with or
-    without a day ("Juni 2021") or month ("2021"). Returns None if the
-    format isn't recognized or the date doesn't exist in the calendar
-    (e.g. "31. Februar 1995") -- that is not an error, it just means
-    "not evaluable" for date-based rules."""
+def _parse_date_unchecked(value: str) -> DateParts | None:
+    """parse_date without the calendar check: a full date comes back as
+    written, even if it doesn't exist (DateParts(1995, 2, 31))."""
     if not value:
         return None
 
@@ -401,7 +397,7 @@ def parse_date(value):
         nums = [p for p in inner if re.match(r"^\d{1,4}$", p)]
         if len(nums) >= 3:
             day, month, year = (int(n) for n in nums[:3])
-            return _calendar_date_parts(year, month, day)
+            return DateParts(year, month, day)
         text = re.sub(_DATUM_TEMPLATE_RE, "", text).strip()
 
     # Resolve wikilinks like [[12. März]] [[1995]] to plain text
@@ -411,13 +407,13 @@ def parse_date(value):
     m = _ISO_DATE_RE.match(text)
     if m:
         year, month, day = (int(x) for x in m.groups())
-        return _calendar_date_parts(year, month, day)
+        return DateParts(year, month, day)
 
     m = _GERMAN_DATE_RE.search(text)
     if m:
         day_str, month_str, year_str = m.groups()
         if german_month := MONTHS.get(month_str.lower()):
-            return _calendar_date_parts(int(year_str), german_month, int(day_str))
+            return DateParts(int(year_str), german_month, int(day_str))
 
     m = _MONTH_YEAR_RE.match(text)
     if m:
@@ -430,6 +426,30 @@ def parse_date(value):
         return DateParts(int(m.group(1)), None, None)
 
     return None
+
+
+def parse_date(value):
+    """Tries to extract a DateParts tuple from an infobox date value
+    (free text, ISO date, or a {{DATUM|...}} template call), with or
+    without a day ("Juni 2021") or month ("2021"). Returns None if the
+    format isn't recognized or the date doesn't exist in the calendar
+    (e.g. "31. Februar 1995") -- that is not an error, it just means
+    "not evaluable" for date-based rules."""
+    parts = _parse_date_unchecked(value)
+    if parts is None or parts.day is None:
+        return parts
+    return _calendar_date_parts(parts.year, parts.month, parts.day)
+
+
+def is_impossible_date(value: str) -> bool:
+    """Whether value is written as a full date that doesn't exist in the
+    calendar ("31. Februar 1995", "2020-13-45"), which parse_date turns
+    into None just like an unrecognized format. Lets a rule tell a wrong
+    date apart from one the tool merely can't read."""
+    parts = _parse_date_unchecked(value)
+    if parts is None or parts.day is None:
+        return False
+    return _calendar_date_parts(parts.year, parts.month, parts.day) is None
 
 
 _WIKILINK_RE = re.compile(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")

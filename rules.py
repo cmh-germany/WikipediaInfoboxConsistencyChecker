@@ -15,6 +15,7 @@ from parse import (
     date_range,
     extract_medal_years,
     extract_template_names,
+    is_impossible_date,
     latest_career_end_year,
     medal_counts_by_category,
     medal_totals_by_category,
@@ -65,6 +66,8 @@ RULE_TITLES = {
     "birth_date_in_future": "Birth date in the future",
     "death_date_in_future": "Death date in the future",
     "update_date_in_future": "Update date in the future",
+    "date_impossible": "Date that doesn't exist in the calendar",
+    "date_unparseable": "Date that could not be interpreted",
     "career_end_before_birth_date": "Career end before birth date",
     "career_end_despite_active": "Career end given despite active status",
     "career_end_with_unknown_status": "Career end given despite unknown status",
@@ -382,6 +385,81 @@ def check_dates_in_future(ctx: Context) -> list[Finding]:
                     severity,
                     f"{label} ({ctx.get(field_name)}) is in the future.",
                     params=[field_name],
+                )
+            )
+    return findings
+
+
+# Every date field, in infobox order, for check_date_values.
+_DATE_FIELDS = ("geburtstag", "sterbedatum", "karriereende", "nationalkader", "update")
+# Values a date field may hold on purpose that no rule reads as a date:
+# "?" for unknown, an approximate date ("um 1914", "ca. 1990"), and a
+# numeric date ("13.01.2017"), which parse_date doesn't support yet.
+_UNKNOWN_DATE_RE = re.compile(r"^\?+$")
+_APPROXIMATE_DATE_RE = re.compile(
+    r"^(?:um|ca\.|circa|etwa)\s+(?P<date>.+)$", re.IGNORECASE
+)
+_NUMERIC_DATE_RE = re.compile(r"^\d{1,2}\.\s*\d{1,2}\.\s*\d{4}$")
+
+
+def _is_readable_date(field_name: str, value: str) -> bool:
+    """Whether at least one rule can read a date out of this field's
+    value, using the same reading the rules use: nationalkader only by
+    its leading date (it's rendered as "seit <value>"), karriereende
+    also as a season or several labelled ends."""
+    match field_name:
+        case "nationalkader":
+            return parse_leading_date(value) is not None
+        case "karriereende":
+            return (
+                parse_date(value) is not None
+                or latest_career_end_year(value) is not None
+            )
+        case _:
+            return parse_date(value) is not None
+
+
+def _is_deliberately_undated(value: str) -> bool:
+    if _UNKNOWN_DATE_RE.match(value) or _NUMERIC_DATE_RE.match(value):
+        return True
+    approximate = _APPROXIMATE_DATE_RE.match(value)
+    return approximate is not None and parse_date(approximate["date"]) is not None
+
+
+def check_date_values(ctx: Context) -> list[Finding]:
+    """Flags a non-empty date field that no rule can read a date from:
+    high if it's written as a date that doesn't exist in the calendar
+    ("31. Februar 1995"), otherwise low and worded cautiously, since the
+    value may just be in a format the tool doesn't know. Either way,
+    every date-based rule silently skips such a field. Forms that are
+    fine on purpose (see _is_deliberately_undated) aren't flagged."""
+    findings = []
+    for field_name in _DATE_FIELDS:
+        value = ctx.get(field_name)
+        if not value or _is_readable_date(field_name, value):
+            continue
+        if is_impossible_date(value):
+            findings.append(
+                Finding(
+                    "date_impossible",
+                    HIGH,
+                    f"{field_name}='{value}' is not a date that exists in the "
+                    "calendar.",
+                    params=[field_name],
+                    note="Date-based rules skip this field until it's corrected.",
+                )
+            )
+        elif not _is_deliberately_undated(value):
+            findings.append(
+                Finding(
+                    "date_unparseable",
+                    LOW,
+                    f"{field_name}='{value}' could not be interpreted as a date.",
+                    params=[field_name],
+                    note=(
+                        "Possibly a typo, or a format the tool doesn't recognize; "
+                        "date-based rules skip this field."
+                    ),
                 )
             )
     return findings
@@ -976,6 +1054,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     ),
     check_dates_before_birth: frozenset(row[0] for row in _DATE_BEFORE_BIRTH_CHECKS),
     check_dates_in_future: frozenset(row[0] for row in _FUTURE_DATE_CHECKS),
+    check_date_values: frozenset({"date_impossible", "date_unparseable"}),
     check_career_end_despite_active: frozenset({"career_end_despite_active"}),
     check_career_end_with_unknown_status: frozenset({"career_end_with_unknown_status"}),
     check_career_end_despite_paused: frozenset({"career_end_despite_paused"}),
