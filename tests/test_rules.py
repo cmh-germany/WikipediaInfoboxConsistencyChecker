@@ -492,6 +492,19 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         ("geburtstag", "1890er Jahre"),
         ("update", "13.01.2017 (Stand)"),
         ("geburtstag", "2020-05-12 (Halle)"),
+        # Review of #140: a date in a <ref> is not part of the value.
+        ("karriereende", "2004<ref>Bericht vom 31. Juni 2005</ref>"),
+        ("geburtstag", "2004<ref>Bericht vom 31. Juni 2005</ref>"),
+        # Review of #140: trailing punctuation or a short note.
+        ("update", "13.01.2017."),
+        ("update", "13.01.2017, Halle"),
+        ("karriereende", "1990er Jahre (Halle)"),
+        ("karriereende", "Sommer 2012, Halle"),
+        # Review of #140: nationalkader only by its leading date.
+        ("nationalkader", "01.05.2010 {{GER}}"),
+        ("nationalkader", "13.01.2017 (ab 2018 für GER)"),
+        ("nationalkader", "2010 (ab 31. Februar 2013 für GER)"),
+        ("nationalkader", "ca. 2010 {{GER}}"),
     ],
 )
 def test_date_values_legitimate_forms_no_finding(field_name, value):
@@ -516,6 +529,14 @@ def test_date_values_legitimate_forms_no_finding(field_name, value):
         # Review of #137: a later impossible date in nationalkader is
         # trailing context, so it's low, not high.
         ("nationalkader", "seit 2010 (ab 31. Februar 2013 für GER)"),
+        # Review of #140: a decade or approximate date followed by a
+        # placeholder or a second date.
+        ("karriereende", "1990er ?"),
+        ("karriereende", "1990er oder unbekannt"),
+        ("karriereende", "1990er oder 2000er"),
+        ("karriereende", "nach 2010 ? unbekannt"),
+        ("karriereende", "Sommer 2012 oder 2013"),
+        ("update", "13.01.2017 (k. A.)"),
     ],
 )
 def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):
@@ -536,6 +557,9 @@ def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, va
         ("update", "2020-13-45<ref>x</ref>"),
         ("karriereende", "2020-13-45 (Halle)"),
         ("nationalkader", "2020-13-45 (Halle)"),
+        # Review of #140: an impossible date after a valid numeric one.
+        ("update", "13.01.2017 (Stand 31. Februar 2017)"),
+        ("nationalkader", "31.02.2017 {{GER}}"),
     ],
 )
 def test_date_impossible_leading_date_with_trailing_text_is_flagged(field_name, value):
