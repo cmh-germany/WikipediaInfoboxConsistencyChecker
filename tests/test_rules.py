@@ -1095,6 +1095,8 @@ def test_several_implausible_medal_years_in_one_finding():
         "100 mH Rom 2019",
         "2000 Metern Hindernis Rom 2019",
         "1500 Metres",
+        "3000 <small> m</small> Hindernis Rom",
+        "3000 {{nbsp}} m Hindernis Rom",
     ],
 )
 def test_plausible_or_missing_medal_year_not_flagged(year_place):

@@ -289,6 +289,8 @@ def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
         "1000 Meilen Rom 2019",
         "1000 Meile Rom 2019",
         "2000 Metern Hindernis Rom 2019",
+        "2000 <small> m</small> Hindernis Rom 2019",  # tags become spaces
+        "2000 {{nbsp}} m Hindernis Rom 2019",
         "1500 Metres Rom 2019",
         "1000 Kilometern Rom 2019",
         "1000 Miles Rom 2019",
