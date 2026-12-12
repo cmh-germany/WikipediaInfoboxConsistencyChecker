@@ -117,6 +117,23 @@ def extract_template_names(value):
     return [str(t.name).strip() for t in code.filter_templates()]
 
 
+# Namespace prefixes (German and English names plus their aliases) under
+# which a wikilink embeds a file rather than linking to an article.
+FILE_NAMESPACE_PREFIXES = ("datei:", "file:", "bild:", "image:")
+
+
+def file_link_target(value: str) -> str | None:
+    """Returns the bare filename of the first file wikilink in a raw
+    field value, e.g. "[[Datei:Usain Bolt.JPG|260px|Bolt]]" -> "Usain
+    Bolt.JPG", or None if there is none. Lets a message name the
+    filename an editor would keep, instead of only saying what's wrong."""
+    for link in mwparserfromhell.parse(value).filter_wikilinks():
+        title = str(link.title).strip()
+        if title.lower().startswith(FILE_NAMESPACE_PREFIXES):
+            return title.split(":", 1)[1].strip() or None
+    return None
+
+
 def _iter_medal_entries(value):
     """Yields (color_param, year_place_param, discipline_param) triples
     for every entry across all {{Medaillen Sommersport|...}} calls in a
@@ -228,7 +245,7 @@ def _category_label_text(value):
         code.remove(tmpl)
     for link in list(code.filter_wikilinks(recursive=True)):
         title = str(link.title).strip()
-        if title.lower().startswith(("datei:", "file:", "bild:", "image:")):
+        if title.lower().startswith(FILE_NAMESPACE_PREFIXES):
             code.remove(link)
             continue
         display = str(link.text).strip() if link.text else title
