@@ -503,3 +503,87 @@ def single_year_date_range(value: str) -> tuple[date, date] | None:
     if len(_YEAR_TOKEN_RE.findall(value)) != 1:
         return None
     return date_range(parse_date(value))
+
+
+# A whole value that is just a season, "2004/05", "2004/5" or "2004/2005".
+_SEASON_ONLY_RE = re.compile(r"^(\d{4})\s*/\s*(\d{1,4})$")
+# Separators between the parts of "2004 (Halle), 2006 (Freiluft)".
+_PART_SEPARATOR_RE = re.compile(r"\s*(?:[,;]|<br\s*/?>)\s*", re.IGNORECASE)
+# One such part: a date or year followed by a label without digits.
+_LABELLED_PART_RE = re.compile(r"^(?P<date>[^()]+?)\s*\(\s*[^()\d]+?\s*\)$")
+_COMEBACK_RE = re.compile(
+    r"^(?P<date>[^()]+?)\s*\(\s*Comeback\s*:?\s*(?P<comeback>\d{4})\s*,\s*"
+    r"endgültig\s*:?\s*(?P<final>\d{4})\s*\)$",
+    re.IGNORECASE,
+)
+
+
+def _single_year(text: str) -> int | None:
+    span = single_year_date_range(text)
+    return span[1].year if span else None
+
+
+def _season_end_year(text: str) -> int | None:
+    """The end year of a season, e.g. 2005 for "2004/05", also across a
+    century ("1999/00" -> 2000). The second part must be the following
+    year, else it's not a season (e.g. "2004/2008") and None is
+    returned."""
+    if not (m := _SEASON_ONLY_RE.match(text)):
+        return None
+    start, short = int(m.group(1)), m.group(2)
+    end = start + 1
+    return end if int(short) == end % 10 ** len(short) else None
+
+
+def _labelled_parts_latest_year(text: str) -> int | None:
+    """The latest year of separately labelled ends, e.g. 2006 for "2004
+    (Halle), 2006 (Freiluft)". Every part must be a single date or year
+    with a digit-free label in parentheses."""
+    parts = _PART_SEPARATOR_RE.split(text)
+    if len(parts) < 2:
+        return None
+    years = []
+    for part in parts:
+        if not (m := _LABELLED_PART_RE.match(part)):
+            return None
+        if (year := _single_year(m.group("date"))) is None:
+            return None
+        years.append(year)
+    return max(years)
+
+
+def _comeback_final_year(text: str) -> int | None:
+    """The final end of a comeback, e.g. 2012 for "2004 (Comeback 2008,
+    endgültig 2012)", but only if the three years are in chronological
+    order."""
+    if not (m := _COMEBACK_RE.match(text)):
+        return None
+    first = _single_year(m.group("date"))
+    comeback, final = int(m.group("comeback")), int(m.group("final"))
+    if first is None or not first <= comeback <= final:
+        return None
+    return final
+
+
+def latest_career_end_year(value: str) -> int | None:
+    """The year a career ended (karriereende), read as the latest year
+    where the value names several: a season ("2004/05" -> 2005), separate
+    indoor/outdoor ends ("2004 (Halle), 2006 (Freiluft)" -> 2006) or a
+    comeback ("2004 (Comeback 2008, endgültig 2012)" -> 2012). parse_date
+    would read all of these as their first year, which makes a career
+    end look earlier than it was. Years in <ref>s and comments don't
+    count. Anything else naming several years ("2008 bzw. 2014", a
+    comeback without a final end) or no parseable year is None, i.e. no
+    finding, rather than a guess."""
+    if not value:
+        return None
+    text = _text_without_refs(value).strip()
+    if not text:
+        return None
+    if (year := _single_year(text)) is not None:
+        return year
+    return (
+        _season_end_year(text)
+        or _labelled_parts_latest_year(text)
+        or _comeback_final_year(text)
+    )
