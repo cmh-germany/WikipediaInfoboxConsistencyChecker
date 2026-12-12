@@ -150,7 +150,7 @@ _NUMBER_RE = re.compile(
 # "400-m-Hürden", "2000 Metern", "100 mH", "880 yd", "1500 Metres") or
 # an image size ("100px"), not a year.
 _UNIT_RE = re.compile(
-    r"\s?-?\s?(?:m|mH|km|Kilometer[ns]?|Meter[ns]?|Metres?|Miles?|Meilen?"
+    r"\s*-?\s*(?:m|mH|km|Kilometer[ns]?|Meter[ns]?|Metres?|Miles?|Meilen?"
     r"|Yards?|yd|px)\b"
 )
 _FILE_LINK_PREFIXES = ("datei:", "file:", "bild:", "image:")
