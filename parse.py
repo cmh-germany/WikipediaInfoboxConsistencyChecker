@@ -461,32 +461,39 @@ def plain_date_text(value: str) -> str:
     return " ".join(_HTML_TAG_RE.sub(" ", _text_without_refs(value)).split())
 
 
-# What may follow a numeric date for the value to still be just that
-# date: nothing, or one note in brackets without digits or "?".
-_NUMERIC_DATE_NOTE_RE = re.compile(r"(?:\([^()\[\]\d?]*\)|\[[^()\[\]\d?]*\])?")
 _PLACEHOLDER_WORD_RE = re.compile(r"unbekannt|k\.\s*A\.", re.IGNORECASE)
 
 
-def _leading_numeric_date(value: str) -> tuple[DateParts, str] | None:
-    """The numeric date at the start of value's visible text, as written
-    (no calendar check), and the text after it."""
-    text = plain_date_text(value)
+def is_plain_note(text: str) -> bool:
+    """Whether text, following a date, is just a note or punctuation
+    ("", ".", ", Halle", "(Stand)") rather than a second date or a
+    placeholder ("oder 2.2.1991", "? unbekannt", "(Stand 2018)"): it
+    contains no digits, no "?" and no "unbekannt"/"k. A.". A date
+    followed by such a note is still just that date."""
+    return re.search(r"[\d?]", text) is None and not _PLACEHOLDER_WORD_RE.search(text)
+
+
+def _leading_numeric_date(text: str) -> tuple[DateParts, str] | None:
+    """The numeric date at the start of text (already plain_date_text),
+    as written (no calendar check), and the text after it."""
     if not (m := _NUMERIC_DATE_RE.match(text)):
         return None
     day, month, year = (int(x) for x in m.groups())
     return DateParts(year, month, day), text[m.end() :].strip()
 
 
-def numeric_date(value: str) -> DateParts | None:
-    """The numeric date ("13.01.2017") that makes up the whole value, as
-    written (no calendar check), or None. A bracketed note may follow
-    ("13.01.2017 (Stand)"), but nothing that could be a second date or a
-    placeholder ("1.1.1990 oder 2.2.1991", "13.01.2017 ? unbekannt"), so
-    such a value isn't mistaken for a plain date."""
-    if (leading := _leading_numeric_date(value)) is None:
+def numeric_date(value: str, *, leading_only: bool = False) -> DateParts | None:
+    """The numeric date ("13.01.2017") of value, as written (no calendar
+    check), or None. It must be at the start of the visible text and
+    followed by nothing but a plain note ("13.01.2017, Halle", see
+    is_plain_note), so "1.1.1990 oder 2.2.1991" or "13.01.2017 ?
+    unbekannt" isn't mistaken for a plain date. With leading_only (for
+    nationalkader, rendered as "seit <value>"), anything after the date
+    is context and ignored, like parse_leading_date does."""
+    if (leading := _leading_numeric_date(plain_date_text(value))) is None:
         return None
     parts, rest = leading
-    if not _NUMERIC_DATE_NOTE_RE.fullmatch(rest) or _PLACEHOLDER_WORD_RE.search(rest):
+    if not leading_only and not is_plain_note(rest):
         return None
     return parts
 
@@ -497,27 +504,29 @@ def _is_impossible(parts: DateParts | None) -> bool:
     return _calendar_date_parts(parts.year, parts.month, parts.day) is None
 
 
-def is_impossible_date(value: str) -> bool:
+def is_impossible_date(value: str, *, leading_only: bool = False) -> bool:
     """Whether value is written as a full date that doesn't exist in the
     calendar ("31. Februar 1995", "2020-13-45", "31.02.2017"), which
     parse_date turns into None just like an unrecognized format. Lets a
-    rule tell a wrong date apart from one the tool merely can't read. A
-    leading numeric date is checked first, since parse_date would
-    otherwise read a later date in the text instead ("31.02.2017 (Stand
-    1. Mai 2017)")."""
-    if (leading := _leading_numeric_date(value)) is not None:
-        return _is_impossible(leading[0])
-    return _is_impossible(_parse_date_unchecked(value))
+    rule tell a wrong date apart from one the tool merely can't read.
 
-
-def is_impossible_leading_date(value: str) -> bool:
-    """is_impossible_date for just the date or year at the start of
-    value, the part parse_leading_date reads; a later date ("seit 2010
-    (ab 31. Februar 2013 ...)") doesn't count."""
-    if (leading := _leading_numeric_date(value)) is not None:
-        return _is_impossible(leading[0])
-    text = _leading_date_text(value)
-    return text is not None and is_impossible_date(text)
+    Looks at the visible text (plain_date_text), so a date inside a
+    <ref> ("2004<ref>Bericht vom 31. Juni 2005</ref>") doesn't count. A
+    leading numeric date is checked first, since parse_date would read a
+    later date instead ("31.02.2017 (Stand 1. Mai 2017)"); if it's valid,
+    the rest is still checked ("13.01.2017 (Stand 31. Februar 2017)").
+    With leading_only, only the date at the start counts, the part
+    parse_leading_date reads ("seit 2010 (ab 31. Februar 2013 ...)" is
+    fine)."""
+    text = plain_date_text(value)
+    if (leading := _leading_numeric_date(text)) is not None:
+        parts, rest = leading
+        if _is_impossible(parts):
+            return True
+        return not leading_only and is_impossible_date(rest)
+    if leading_only:
+        text = leading_date_text(text) or ""
+    return _is_impossible(_parse_date_unchecked(text))
 
 
 _WIKILINK_RE = re.compile(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")
@@ -530,11 +539,11 @@ def parse_leading_date(value: str) -> DateParts | None:
     text, so "1999 (ab 1. Januar 2013 für Deutschland)" would read as
     2013; for a "since ..." field like nationalkader only the leading
     date is the start, and anything else means "not evaluable"."""
-    text = _leading_date_text(value)
+    text = leading_date_text(value)
     return parse_date(text) if text is not None else None
 
 
-def _leading_date_text(value: str) -> str | None:
+def leading_date_text(value: str) -> str | None:
     """The text of the date or year at the very start of value (without
     wikilink markup), or None if it doesn't start with one."""
     if not value:

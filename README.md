@@ -708,16 +708,22 @@ the rules can read a date from is reported as `date_unparseable`, since
 every date-based rule silently skips it (e.g. `update=Karriereende`,
 `19. August` without a year, or a placeholder such as `?`, `unbekannt`,
 `–` or `k. A.`). This is worded cautiously, since the value may just be
-in a format the tool doesn't know yet. A value that starts with a date
-that doesn't exist (`31. Februar 1995`, `31.02.2017`, `2020-13-45
-(Halle)`) is reported as `date_impossible` instead, even if a later date
-in it can be read (`31.02.2017 (Stand 1. Mai 2017)`); for
-`nationalkader`, only its leading date counts. Some forms are fine on
-purpose and not reported, even with a trailing `<ref>`, comment or
-`<small>` note: an approximate date (`um 1914`, `ca.1990`, `Sommer
-2012`, `nach 2010`, `vor 2010`), a decade (`1990er`), and a valid
-numeric date (`13.01.2017`, optionally followed by one bracketed note
-like `(Stand)`, but not by a second date or a placeholder).
+in a format the tool doesn't know yet. A value containing a date that
+doesn't exist (`31. Februar 1995`, `31.02.2017`, `2020-13-45 (Halle)`,
+`13.01.2017 (Stand 31. Februar 2017)`) is reported as `date_impossible`
+instead, even if another date in it can be read (`31.02.2017 (Stand 1.
+Mai 2017)`). Some forms are fine on purpose and not reported: an
+approximate date (`um 1914`, `ca.1990`, `Sommer 2012`, `nach 2010`, `vor
+2010`), a decade (`1990er`, `1990er Jahre`), and a valid numeric date
+(`13.01.2017`). Each may be followed by a note or punctuation
+(`13.01.2017.`, `13.01.2017, Halle`, `um 1914 (laut Quelle)`), but not by
+a second date or a placeholder (`1.1.1990 oder 2.2.1991`, `Sommer 2012
+oder 2013`, `1990er ?`), which is reported. All of these checks look at
+the visible text, so a date inside a `<ref>`, a comment or HTML tags
+around the value don't count. For `nationalkader`, which the infobox
+shows as "seit <value>", only its leading date counts, as for every rule
+reading it: anything after it (`01.05.2010 {{GER}}`, `2010 (ab 31.
+Februar 2013 ...)`) is context.
 
 The former `missing_birthplace` rule was removed in v0.4: missing data
 isn't a consistency error. `--disable-rule missing_birthplace` or a

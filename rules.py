@@ -16,8 +16,9 @@ from parse import (
     extract_medal_years,
     extract_template_names,
     is_impossible_date,
-    is_impossible_leading_date,
+    is_plain_note,
     latest_career_end_year,
+    leading_date_text,
     medal_counts_by_category,
     medal_totals_by_category,
     numeric_date,
@@ -399,53 +400,80 @@ _DATE_FIELDS = ("geburtstag", "sterbedatum", "karriereende", "nationalkader", "u
 # or a decade ("1990er"): fine on purpose, though no rule reads a date
 # from it. "nach"/"vor" only give a bound, so comparing them as that
 # year could report contradictions that aren't there.
-_APPROXIMATE_DATE_RE = re.compile(
-    r"^(?:(?:um|circa|etwa|nach|vor|Frühjahr|Frühling|Sommer|Herbst|Winter)\s+"
-    r"|ca\.\s*)(?P<date>.+)$",
+_APPROXIMATE_PREFIX_RE = re.compile(
+    r"(?:(?:um|circa|etwa|nach|vor|Frühjahr|Frühling|Sommer|Herbst|Winter)\s+"
+    r"|ca\.\s*)",
     re.IGNORECASE,
 )
-_DECADE_RE = re.compile(r"^\d{3}0er\b")
+_DECADE_RE = re.compile(r"\d{3}0er(?:\s+Jahren?)?\b", re.IGNORECASE)
+# The second year of a season after an approximate prefix ("Winter
+# 2011/12"), which belongs to the date rather than being a second one.
+_SEASON_SUFFIX_RE = re.compile(r"\s*/\s*\d{1,4}(?!\d)")
 
 
 def _is_readable_date(field_name: str, value: str) -> bool:
     """Whether at least one rule can read a date out of this field's
     value, using the same reading the rules use: nationalkader only by
     its leading date (it's rendered as "seit <value>"), karriereende
-    also as a season or several labelled ends."""
+    also as a season or several labelled ends. The visible text
+    (plain_date_text) counts too, so a date the rules miss only because
+    of a <ref> or note around it isn't reported as unreadable."""
+    return any(_read_date(field_name, text) for text in (value, plain_date_text(value)))
+
+
+def _read_date(field_name: str, text: str) -> bool:
     match field_name:
         case "nationalkader":
-            return parse_leading_date(value) is not None
+            return parse_leading_date(text) is not None
         case "karriereende":
             return (
-                parse_date(value) is not None
-                or latest_career_end_year(value) is not None
+                parse_date(text) is not None or latest_career_end_year(text) is not None
             )
         case _:
-            return parse_date(value) is not None
+            return parse_date(text) is not None
 
 
-def _is_deliberately_undated(value: str) -> bool:
+def _is_approximate_date(text: str, *, leading_only: bool) -> bool:
+    """Whether text (already plain_date_text) is an approximate date: a
+    prefix like "um" or "Sommer" followed by a readable date, then
+    nothing but a plain note (parse.is_plain_note), unless leading_only.
+    "Sommer 2012 oder 2013" or "nach 2010 ? unbekannt" don't count."""
+    if not (prefix := _APPROXIMATE_PREFIX_RE.match(text)):
+        return False
+    rest = text[prefix.end() :]
+    date_text = leading_date_text(rest)
+    if date_text is None or parse_date(date_text) is None:
+        return False
+    after = rest[len(date_text) :]
+    if season := _SEASON_SUFFIX_RE.match(after):
+        after = after[season.end() :]
+    return leading_only or is_plain_note(after)
+
+
+def _is_decade(text: str, *, leading_only: bool) -> bool:
+    """Whether text (already plain_date_text) is a decade, "1990er" or
+    "1990er Jahre", followed by nothing but a plain note unless
+    leading_only."""
+    if not (decade := _DECADE_RE.match(text)):
+        return False
+    return leading_only or is_plain_note(text[decade.end() :])
+
+
+def _is_deliberately_undated(value: str, *, leading_only: bool) -> bool:
     """Whether value is a date no rule reads but that is fine on purpose:
     a valid numeric date ("13.01.2017", which parse_date doesn't support
-    yet), an approximate date ("um 1914") or a decade ("1990er").
-    Placeholders like "?" or "unbekannt" are not: they're reported.
-    Matched on the visible text, so a trailing <ref> or <small> note
-    doesn't hide the form."""
-    if numeric_date(value) is not None:
+    yet), an approximate date ("um 1914") or a decade ("1990er"), each
+    optionally followed by a plain note ("13.01.2017, Halle").
+    Placeholders like "?" or "unbekannt" are not: they're reported, also
+    after such a date. Matched on the visible text, so a trailing <ref>
+    or <small> note doesn't hide the form; with leading_only
+    (nationalkader) anything after the date is ignored."""
+    if numeric_date(value, leading_only=leading_only) is not None:
         return True
     text = plain_date_text(value)
-    if _DECADE_RE.match(text):
-        return True
-    approximate = _APPROXIMATE_DATE_RE.match(text)
-    return approximate is not None and parse_date(approximate["date"]) is not None
-
-
-def _is_impossible_date(field_name: str, value: str) -> bool:
-    """is_impossible_date, but for nationalkader only on its leading date,
-    the part _is_readable_date looks at."""
-    if field_name == "nationalkader":
-        return is_impossible_leading_date(value)
-    return is_impossible_date(value)
+    return _is_decade(text, leading_only=leading_only) or _is_approximate_date(
+        text, leading_only=leading_only
+    )
 
 
 def check_date_values(ctx: Context) -> list[Finding]:
@@ -464,7 +492,10 @@ def check_date_values(ctx: Context) -> list[Finding]:
         value = ctx.get(field_name)
         if not value:
             continue
-        if _is_impossible_date(field_name, value):
+        # nationalkader is rendered as "seit <value>": only its leading
+        # date counts, here as for every rule reading it.
+        leading_only = field_name == "nationalkader"
+        if is_impossible_date(value, leading_only=leading_only):
             findings.append(
                 Finding(
                     "date_impossible",
@@ -476,7 +507,8 @@ def check_date_values(ctx: Context) -> list[Finding]:
                 )
             )
         elif not (
-            _is_readable_date(field_name, value) or _is_deliberately_undated(value)
+            _is_readable_date(field_name, value)
+            or _is_deliberately_undated(value, leading_only=leading_only)
         ):
             findings.append(
                 Finding(
