@@ -467,28 +467,19 @@ def date_range(parts):
     early_day = parts.day if day_known else 1
     late_month = parts.month if month_known else 12
 
+    # parse_date already rejects impossible months/days, so for its
+    # output this only fails on a year datetime.date can't represent
+    # (year 0); it also guards DateParts built by hand.
     try:
         early = date(parts.year, early_month, early_day)
     except ValueError:
         return None
 
-    if day_known:
-        late_day = parts.day
-    else:
-        # last day of the (latest possible) month
-        if late_month == 12:
-            late_day = 31
-        else:
-            late_day = (
-                date(parts.year, late_month + 1, 1) - date(parts.year, late_month, 1)
-            ).days
-
-    try:
-        late = date(parts.year, late_month, late_day)
-    except ValueError:
-        late = date(parts.year, late_month, 28)
-
-    return (early, late)
+    # Last day of the (latest possible) month if the day is unknown.
+    late_day = (
+        parts.day if day_known else calendar.monthrange(parts.year, late_month)[1]
+    )
+    return (early, date(parts.year, late_month, late_day))
 
 
 _YEAR_TOKEN_RE = re.compile(r"(?<!\d)\d{3,4}(?!\d)")
