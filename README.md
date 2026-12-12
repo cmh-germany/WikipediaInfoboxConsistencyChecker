@@ -922,10 +922,14 @@ documented there keeps working.
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
   well; such findings can be suppressed (see `suppressions.json`). This
-  rule and `career_end_before_national_squad` skip a `karriereende`
-  naming more than one year or a season (`2004/05`, `2004 (Halle), 2006
-  (Freiluft)`, `2004 (Comeback 2008, endgültig 2012)`) entirely rather
-  than read it as its first year.
+  rule and `career_end_before_national_squad` read a `karriereende`
+  naming more than one year as its latest year, not its first: a season
+  (`2004/05`, `1999/00`) as its second year, separate indoor/outdoor
+  ends (`2004 (Halle), 2006 (Freiluft)`) as the later one, and a
+  comeback (`2004 (Comeback 2008, endgültig 2012)`) as the final end.
+  Years in `<ref>` footnotes and comments are ignored. Any other value
+  with several years (e.g. `2008 bzw. 2014`, or a comeback without a
+  final end) is skipped rather than guessed.
 * The medal-count cross-check compares individual `medaillen` entries
   against the declared totals in `Medaillenspiegel` per competition (e.g.
   "Olympische Spiele", "Weltmeisterschaften"), matching each side's category

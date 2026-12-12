@@ -15,11 +15,11 @@ from parse import (
     date_range,
     extract_medal_years,
     extract_template_names,
+    latest_career_end_year,
     medal_counts_by_category,
     medal_totals_by_category,
     parse_date,
     parse_leading_date,
-    single_year_date_range,
 )
 
 VERY_HIGH = "very high"
@@ -468,12 +468,12 @@ def check_career_end_before_national_squad(ctx: Context) -> list[Finding]:
     the date or year at its very start counts (parse_leading_date), never
     one in trailing context like "2002 {{SVN}}", the end of "1955–1972"
     or "1999 (ab 1. Januar 2013 ...)". A career end naming several years
-    or a season ("2004/05", comebacks) is skipped (see
-    single_year_date_range). Years are compared, not dates, so a
+    (a season "2004/05", a comeback) counts by its latest year (see
+    latest_career_end_year). Years are compared, not dates, so a
     same-year career end is never flagged."""
     squad = date_range(parse_leading_date(ctx.get("nationalkader")))
-    career_end = single_year_date_range(ctx.get("karriereende"))
-    if not (squad and career_end) or career_end[1].year >= squad[0].year:
+    career_end = latest_career_end_year(ctx.get("karriereende"))
+    if not squad or career_end is None or career_end >= squad[0].year:
         return []
     return [
         Finding(
@@ -886,17 +886,16 @@ def check_medal_year_before_birth(ctx):
 def check_career_end_before_medal(ctx: Context) -> list[Finding]:
     """Flags a career end (karriereende) that lies entirely before the
     year of the most recent medal. Medal entries only carry a year, so a
-    medal in the career end's own year is never flagged, and a partial
-    career end (e.g. a bare year) is compared by its latest possible
-    date, while a value naming several years or a season ("2004/05")
-    is skipped (see single_year_date_range). Medium rather than high: a
+    medal in the career end's own year is never flagged, and a value
+    naming several years (a season "2004/05", a comeback) counts by its
+    latest year (see latest_career_end_year). Medium rather than high: a
     comeback after a declared retirement is rare but real."""
-    career_end = single_year_date_range(ctx.get("karriereende"))
+    career_end = latest_career_end_year(ctx.get("karriereende"))
     years = extract_medal_years(ctx.get("medaillen"))
-    if not (career_end and years):
+    if career_end is None or not years:
         return []
     latest_medal = max(years)
-    if career_end[1].year >= latest_medal:
+    if career_end >= latest_medal:
         return []
     return [
         Finding(
