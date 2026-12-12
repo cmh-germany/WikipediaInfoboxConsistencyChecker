@@ -961,7 +961,14 @@ documented there keeps working.
   `20190`) are never reported, since they're too often something other
   than a typo'd year, and an entry without a 4-digit number (a place
   only, free text) is skipped. A plausible year in the future (e.g.
-  `2030` today) isn't flagged by this rule.
+  `2030` today) isn't flagged by this rule. Since the first plausible
+  year wins, a typo followed by another number from 1800 to 2099 in the
+  same entry (`2105 Peking, 1900 ...`) isn't reported, and that later
+  number is used as the year. Template arguments are read as text even
+  if the template doesn't display them (e.g. the link target in
+  `{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}`), so a year
+  there can be picked up; link and label years that don't match are
+  tracked in issue #138.
 * `career_end_before_medal` compares `karriereende` with the most recent
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
