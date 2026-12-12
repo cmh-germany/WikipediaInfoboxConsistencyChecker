@@ -681,6 +681,7 @@ flagged:
 | `nation_code_unknown` | high | Unknown nation code |
 | `nation_code_wrong_case` | high | Nation code in the wrong letter case |
 | `career_end_before_medal` | medium | Career end before the most recent medal year |
+| `medal_year_implausible` | medium | Implausible medal year |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |
@@ -917,7 +918,16 @@ documented there keeps working.
   or link targets), to avoid picking up unrelated numbers that merely look
   like years. Only the first year of each entry counts, after dropping
   `<ref>` footnotes and comments, so e.g. a citation's access date is
-  never read as a later medal.
+  never read as a later medal. An entry's year is its first number with
+  at least three digits, wherever it stands (`2008 Peking` and the more
+  common `Peking 2008` alike); shorter numbers, like the count in
+  `12-mal: 1977, 1978, ...`, are skipped. If that number isn't a year
+  from 1800 to 2099 (e.g. `2105`, `205`, `1799`), it's reported as
+  `medal_year_implausible`, and the other medal-year rules ignore that
+  entry instead of comparing a likely typo with the birth date or career
+  end. An entry without such a number (a place only, free text) is
+  skipped. A plausible year in the future (e.g. `2030` today) isn't
+  flagged by this rule.
 * `career_end_before_medal` compares `karriereende` with the most recent
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
@@ -989,6 +999,8 @@ alongside #23:
 * `extract_medal_years`'s year regex only matched years spelled
   18xx/19xx/20xx, so a typo'd medal year outside that range was never
   extracted and `check_medal_year_before_birth` could never fire for it.
+  (Since issue #24, such a year is reported as `medal_year_implausible`
+  instead.)
 * `parse.MONTHS` didn't recognize the Austrian German month names
   "Jänner"/"Feber" (January/February) -- e.g. Herma Bauma's
   `geburtstag = 23. Jänner 1915` failed to parse at all, silently disabling

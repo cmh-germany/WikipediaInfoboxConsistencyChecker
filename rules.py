@@ -12,7 +12,10 @@ from datetime import date, timedelta
 from typing import NamedTuple
 
 from parse import (
+    MEDAL_YEAR_MAX,
+    MEDAL_YEAR_MIN,
     date_range,
+    extract_implausible_medal_years,
     extract_medal_years,
     extract_template_names,
     latest_career_end_year,
@@ -84,6 +87,7 @@ RULE_TITLES = {
     "nation_code_wrong_case": "Nation code in the wrong letter case",
     "discipline_link_unknown": "Unknown discipline link",
     "medal_count_mismatch": "Medal count mismatch",
+    "medal_year_implausible": "Implausible medal year",
     "medal_before_birth": "Medal year before birth",
     "medal_implausibly_young": "Implausibly young age at first medal",
     "career_end_before_medal": "Career end before the most recent medal year",
@@ -850,6 +854,31 @@ def check_medal_count_mismatch(ctx):
     return findings
 
 
+def check_medal_year_implausible(ctx: Context) -> list[Finding]:
+    """Flags medal entries whose year can't be real (e.g. "2105", "205",
+    "1799"): almost certainly a typo, which the rules comparing medal
+    years with other dates skip rather than reason about. Medium, since
+    the year is wrong but nothing else in the infobox contradicts it."""
+    years = extract_implausible_medal_years(ctx.get("medaillen"))
+    if not years:
+        return []
+    shown = ", ".join(year if len(year) <= 10 else f"{year[:10]}..." for year in years)
+    subject = (
+        f"Medal entry year {shown} is not a plausible year"
+        if len(years) == 1
+        else f"Medal entry years {shown} are not plausible years"
+    )
+    return [
+        Finding(
+            "medal_year_implausible",
+            MEDIUM,
+            f"{subject} (expected {MEDAL_YEAR_MIN}-{MEDAL_YEAR_MAX}).",
+            params=["medaillen"],
+            note="Likely a typo in the year of the medal entry.",
+        )
+    ]
+
+
 def check_medal_year_before_birth(ctx):
     birth = date_range(parse_date(ctx.get("geburtstag")))
     if not birth:
@@ -996,6 +1025,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     ),
     check_discipline_link: frozenset({"discipline_link_unknown"}),
     check_medal_count_mismatch: frozenset({"medal_count_mismatch"}),
+    check_medal_year_implausible: frozenset({"medal_year_implausible"}),
     check_medal_year_before_birth: frozenset(
         {"medal_before_birth", "medal_implausibly_young"}
     ),
