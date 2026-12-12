@@ -353,7 +353,10 @@ def visible_text(value):
     return str(code)
 
 
-_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+# At the start of the value, but trailing text ("2020-05-12 (Halle)") is
+# allowed, so an impossible month or day there is still recognized as one
+# instead of the value falling through to its leading year.
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?![\d-])")
 _GERMAN_DATE_RE = re.compile(r"(\d{1,2})\.\s*([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4})")
 # Month and year without a day ("Juni 2021"), optionally narrowed down
 # within the month ("Ende Februar 2025"). Only at the very start, like a
