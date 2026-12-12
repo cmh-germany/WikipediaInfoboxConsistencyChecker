@@ -673,6 +673,7 @@ flagged:
 | `status_deceased_without_death_date` | high | Deceased status without a death date |
 | `deceased_but_living_person_category` | high | Deceased but still in the living-people category |
 | `career_end_despite_active` | high | Career end given despite active status |
+| `career_end_before_national_squad` | high | Career end before national squad start |
 | `implausible_age_at_death` | high | Implausible age at death |
 | `medal_count_mismatch` | high | Medal count mismatch |
 | `medal_before_birth` | high | Medal year before birth |
@@ -887,6 +888,11 @@ documented there keeps working.
   calls are not recognized -- in that case the affected rule is silently
   skipped for that article (no false positive, but also no check
   performed).
+* `nationalkader` is rendered as "seit <value>", so its leading year is
+  read as the squad start; trailing context is ignored (`2002 {{SVN}}`,
+  the end year of `1955–1972`). `career_end_before_national_squad` only
+  compares years, so a career end in the squad's start year is never
+  flagged, and a value without a leading year (`?`) is skipped.
 * The `nation` field is checked both as a bare ISO-3166-1 code (`ETH`, the
   documented form) and as one or more flag template calls (`{{JAM}}`, the
   more common real-world form, including multiple codes for athletes who

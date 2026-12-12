@@ -67,6 +67,7 @@ RULE_TITLES = {
     "career_end_despite_active": "Career end given despite active status",
     "career_end_with_unknown_status": "Career end given despite unknown status",
     "career_end_despite_paused": "Career end given despite paused status",
+    "career_end_before_national_squad": "Career end before national squad start",
     "implausible_age_at_death": "Implausible age at death",
     "national_squad_before_birth": "National squad year before birth",
     "national_squad_implausibly_young": "Implausibly young national squad start",
@@ -456,6 +457,27 @@ def check_career_end_despite_paused(ctx: Context) -> list[Finding]:
             )
         ]
     return []
+
+
+def check_career_end_before_national_squad(ctx: Context) -> list[Finding]:
+    """Flags a career end in an earlier year than the national squad
+    start. The template renders nationalkader as "seit <value>", so its
+    leading year (parse_date ignores trailing context like "2002 {{SVN}}"
+    or the end of "1955–1972") is the start. Years are compared, not
+    dates, so a same-year career end is never flagged."""
+    squad = date_range(parse_date(ctx.get("nationalkader")))
+    career_end = date_range(parse_date(ctx.get("karriereende")))
+    if not (squad and career_end) or career_end[1].year >= squad[0].year:
+        return []
+    return [
+        Finding(
+            "career_end_before_national_squad",
+            HIGH,
+            f"Career end ({ctx.get('karriereende')}) is before the national "
+            f"squad start ({ctx.get('nationalkader')}).",
+            params=["nationalkader", "karriereende"],
+        )
+    ]
 
 
 def check_implausible_age_at_death(ctx):
@@ -921,6 +943,9 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_career_end_despite_active: frozenset({"career_end_despite_active"}),
     check_career_end_with_unknown_status: frozenset({"career_end_with_unknown_status"}),
     check_career_end_despite_paused: frozenset({"career_end_despite_paused"}),
+    check_career_end_before_national_squad: frozenset(
+        {"career_end_before_national_squad"}
+    ),
     check_implausible_age_at_death: frozenset({"implausible_age_at_death"}),
     check_national_squad_before_birth: frozenset(
         {"national_squad_before_birth", "national_squad_implausibly_young"}
