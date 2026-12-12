@@ -467,10 +467,12 @@ def check_career_end_before_national_squad(ctx: Context) -> list[Finding]:
     start. The template renders nationalkader as "seit <value>", so only
     the date or year at its very start counts (parse_leading_date), never
     one in trailing context like "2002 {{SVN}}", the end of "1955–1972"
-    or "1999 (ab 1. Januar 2013 ...)". Years are compared, not dates, so
-    a same-year career end is never flagged."""
+    or "1999 (ab 1. Januar 2013 ...)". A career end naming several years
+    or a season ("2004/05", comebacks) is skipped (see
+    single_year_date_range). Years are compared, not dates, so a
+    same-year career end is never flagged."""
     squad = date_range(parse_leading_date(ctx.get("nationalkader")))
-    career_end = date_range(parse_date(ctx.get("karriereende")))
+    career_end = single_year_date_range(ctx.get("karriereende"))
     if not (squad and career_end) or career_end[1].year >= squad[0].year:
         return []
     return [
