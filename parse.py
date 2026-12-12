@@ -461,13 +461,34 @@ def plain_date_text(value: str) -> str:
     return " ".join(_HTML_TAG_RE.sub(" ", _text_without_refs(value)).split())
 
 
+# What may follow a numeric date for the value to still be just that
+# date: nothing, or one note in brackets without digits or "?".
+_NUMERIC_DATE_NOTE_RE = re.compile(r"(?:\([^()\[\]\d?]*\)|\[[^()\[\]\d?]*\])?")
+_PLACEHOLDER_WORD_RE = re.compile(r"unbekannt|k\.\s*A\.", re.IGNORECASE)
+
+
+def _leading_numeric_date(value: str) -> tuple[DateParts, str] | None:
+    """The numeric date at the start of value's visible text, as written
+    (no calendar check), and the text after it."""
+    text = plain_date_text(value)
+    if not (m := _NUMERIC_DATE_RE.match(text)):
+        return None
+    day, month, year = (int(x) for x in m.groups())
+    return DateParts(year, month, day), text[m.end() :].strip()
+
+
 def numeric_date(value: str) -> DateParts | None:
-    """The numeric date ("13.01.2017") at the start of value as written,
-    without the calendar check, or None if there isn't one."""
-    if m := _NUMERIC_DATE_RE.match(plain_date_text(value)):
-        day, month, year = (int(x) for x in m.groups())
-        return DateParts(year, month, day)
-    return None
+    """The numeric date ("13.01.2017") that makes up the whole value, as
+    written (no calendar check), or None. A bracketed note may follow
+    ("13.01.2017 (Stand)"), but nothing that could be a second date or a
+    placeholder ("1.1.1990 oder 2.2.1991", "13.01.2017 ? unbekannt"), so
+    such a value isn't mistaken for a plain date."""
+    if (leading := _leading_numeric_date(value)) is None:
+        return None
+    parts, rest = leading
+    if not _NUMERIC_DATE_NOTE_RE.fullmatch(rest) or _PLACEHOLDER_WORD_RE.search(rest):
+        return None
+    return parts
 
 
 def is_impossible_date(value: str) -> bool:
@@ -476,8 +497,8 @@ def is_impossible_date(value: str) -> bool:
     parse_date turns into None just like an unrecognized format. Lets a
     rule tell a wrong date apart from one the tool merely can't read."""
     parts = _parse_date_unchecked(value)
-    if parts is None:
-        parts = numeric_date(value)
+    if parts is None and (leading := _leading_numeric_date(value)) is not None:
+        parts = leading[0]
     if parts is None or parts.day is None:
         return False
     return _calendar_date_parts(parts.year, parts.month, parts.day) is None
