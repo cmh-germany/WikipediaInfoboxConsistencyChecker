@@ -148,12 +148,30 @@ def extract_medal_years(value):
     Excluding such years here would silently disable
     rules.check_medal_year_before_birth for exactly the typo'd values
     it exists to catch -- the same bug as issue #23's date_range
-    window, applied to medal years instead of birth/death dates."""
+    window, applied to medal years instead of birth/death dates.
+
+    Takes only the first year of each entry, after dropping <ref>s and
+    comments: a citation's access date ("abgerufen am 2. März 2015") or a
+    later number in the place name would otherwise pose as an extra,
+    later medal. The first rather than a strictly leading year, since
+    some entries put the place first ("Leipzig 1986")."""
     years: list[int] = []
     for _color, year_place, _discipline in _iter_medal_entries(value):
-        text = visible_text(str(year_place.value))
-        years.extend(int(y) for y in re.findall(r"\d{4}", text))
+        if match := re.search(r"\d{4}", _year_place_text(year_place.value)):
+            years.append(int(match.group(0)))
     return years
+
+
+def _year_place_text(value: Any) -> str:
+    """The visible text of a medal entry's "Jahr Ort" argument, without
+    <ref>...</ref> footnotes and HTML comments."""
+    code = mwparserfromhell.parse(str(value))
+    for node in list(code.filter_tags(recursive=False)):
+        if str(node.tag).strip().lower() == "ref":
+            code.remove(node)
+    for comment in list(code.filter_comments(recursive=False)):
+        code.remove(comment)
+    return visible_text(str(code))
 
 
 _LEICHTATHLETIK_PREFIX_RE = re.compile(r"(?i)leichtathletik[-\s]*")
@@ -438,3 +456,26 @@ def date_range(parts):
         late = date(parts.year, late_month, 28)
 
     return (early, late)
+
+
+_YEAR_TOKEN_RE = re.compile(r"(?<!\d)\d{3,4}(?!\d)")
+# A season or span like "2004/05", "2004–5" or "2004-2005" (but not the
+# "2004-05" of an ISO date "2004-05-12", hence the lookahead for a
+# further "-").
+_SEASON_RE = re.compile(r"(?<!\d)\d{4}\s*[/–-]\s*\d{1,4}(?![\d-])")
+
+
+def single_year_date_range(value: str) -> tuple[date, date] | None:
+    """Like date_range(parse_date(value)), but only for a value naming
+    exactly one year; None for anything mentioning several ("2004
+    (Halle), 2006 (Freiluft)", "2004 (Comeback 2008, endgültig 2012)")
+    or a season ("2004/05"). parse_date reads such values as their first
+    year, which is fine for "when did it start" fields but makes
+    comparisons on a career end report contradictions that aren't there.
+    Any other year in the value (even one inside a <ref>) counts, so this
+    errs towards None, i.e. no finding."""
+    if not value or _SEASON_RE.search(value):
+        return None
+    if len(_YEAR_TOKEN_RE.findall(value)) != 1:
+        return None
+    return date_range(parse_date(value))

@@ -779,6 +779,77 @@ def test_medal_years_real_bolt_plausible_no_finding(bolt_params):
     assert "medal_implausibly_young" not in ids
 
 
+def _career_end_and_medals(karriereende, *years):
+    entries = "|".join(f"Gold|{year} Testort|100 m" for year in years)
+    return {
+        "karriereende": karriereende,
+        "medaillen": f"{{{{Medaillen Sommersport|{entries}}}}}",
+    }
+
+
+def test_career_end_before_latest_medal_is_flagged():
+    # Real case from the #30 sample: Céline Thélamon, karriereende=2004
+    # with the most recent medal in 2005.
+    findings = check(_career_end_and_medals("2004", 2001, 2005, 2003))
+    finding = finding_by_id(findings, "career_end_before_medal")
+    assert finding.severity == "medium"
+    assert finding.params == ["karriereende", "medaillen"]
+    assert "2004" in finding.message
+    assert "2005" in finding.message
+
+
+@pytest.mark.parametrize(
+    "karriereende",
+    [
+        "2010",  # after all medals
+        "2005",  # bare year, same as the latest medal
+        "1. Januar 2005",  # full date, medal could still be later that year
+        "",
+        "unbekannt",  # unparseable
+    ],
+)
+def test_career_end_not_before_latest_medal_no_finding(karriereende):
+    params = _career_end_and_medals(karriereende, 2001, 2005)
+    assert "career_end_before_medal" not in finding_ids(check(params))
+
+
+@pytest.mark.parametrize(
+    "karriereende",
+    [
+        "2004/05",  # season: may well end in the 2005 medal year
+        "2004/5",  # same, single-digit short form
+        "2004 (Comeback 2008, endgültig 2012)",
+        "2004 (Halle), 2006 (Freiluft)",
+    ],
+)
+def test_career_end_with_several_years_no_finding(karriereende):
+    # Regression test: parse_date reads these as their first year (2004),
+    # which used to look like a career end before the 2005 medal.
+    params = _career_end_and_medals(karriereende, 2001, 2005)
+    assert "career_end_before_medal" not in finding_ids(check(params))
+
+
+def test_career_end_ignores_year_in_medal_ref():
+    # Regression test: the ref's access date (2015) used to count as the
+    # latest medal year, making karriereende=2010 look premature.
+    params = {
+        "karriereende": "2010",
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2008 Peking"
+            "<ref>Ergebnisse, abgerufen am 2. März 2015</ref>|100 m}}"
+        ),
+    }
+    assert "career_end_before_medal" not in finding_ids(check(params))
+
+
+def test_career_end_without_medals_no_finding():
+    assert "career_end_before_medal" not in finding_ids(check({"karriereende": "2004"}))
+
+
+def test_career_end_real_bolt_after_last_medal_no_finding(bolt_params):
+    assert "career_end_before_medal" not in finding_ids(check(bolt_params))
+
+
 def test_missing_birthplace_is_not_flagged():
     # Missing data isn't a consistency error; the former
     # missing_birthplace rule was removed in v0.4 (issue #41).

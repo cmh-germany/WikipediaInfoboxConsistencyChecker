@@ -172,6 +172,22 @@ def test_extract_medal_years_ignores_number_in_link_target():
     assert parse.extract_medal_years(value) == [1986]
 
 
+def test_extract_medal_years_ignores_years_in_refs_and_comments():
+    # Regression test: a citation's access date used to count as an
+    # extra (later) medal year and could fake a career_end_before_medal.
+    value = (
+        "{{Medaillen Sommersport|"
+        "Gold|2008 Peking<ref>Ergebnisse, abgerufen am 2. März 2015</ref>|100 m|"
+        "Silber|<!-- 2016 -->2009 Berlin|200 m}}"
+    )
+    assert parse.extract_medal_years(value) == [2008, 2009]
+
+
+def test_extract_medal_years_takes_only_first_year_per_entry():
+    value = "{{Medaillen Sommersport|Gold|2008 Stadion 2012|100 m}}"
+    assert parse.extract_medal_years(value) == [2008]
+
+
 def test_extract_medal_years_empty_value():
     assert parse.extract_medal_years("") == []
 
@@ -460,3 +476,37 @@ def test_date_range_year_zero_returns_none():
     # year 1) -- still guarded, just via the date() construction
     # itself rather than a hand-picked plausibility window.
     assert parse.date_range(DateParts(0, None, None)) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2004", (date(2004, 1, 1), date(2004, 12, 31))),
+        ("12. August 2017", (date(2017, 8, 12), date(2017, 8, 12))),
+        ("2017-08-12", (date(2017, 8, 12), date(2017, 8, 12))),
+        ("{{DATUM|12|8|2017}}", (date(2017, 8, 12), date(2017, 8, 12))),
+        ("[[2004]]", (date(2004, 1, 1), date(2004, 12, 31))),
+    ],
+)
+def test_single_year_date_range_one_year(value, expected):
+    assert parse.single_year_date_range(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2004/05",
+        "2004/5",
+        "2004–5",
+        "1999/0",
+        "2004/2005",
+        "2004-05",
+        "2004 (Halle), 2006 (Freiluft)",
+        "2004 (Comeback 2008, endgültig 2012)",
+        "1955-1972",
+        "",
+        "unbekannt",
+    ],
+)
+def test_single_year_date_range_ambiguous_or_unparseable_is_none(value):
+    assert parse.single_year_date_range(value) is None
