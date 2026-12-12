@@ -443,14 +443,50 @@ def test_career_end_not_before_national_squad_no_finding(nationalkader, karriere
         ("seit 2010", "2000"),
         ("2010", "Mai 2000"),
         ("2010", "unbekannt"),
-        # Multi-year career ends aren't read as their first year.
-        ("2006", "2004 (Comeback 2008, endgültig 2012)"),
-        ("2005", "2004/05"),
+        ("2010", "2004 bzw. 2008"),
+        ("2010", "2004 (Comeback 2008)"),
         ("", "2000"),
         ("2010", ""),
     ],
 )
 def test_career_end_before_national_squad_unparseable_no_finding(
+    nationalkader, karriereende
+):
+    params = {"nationalkader": nationalkader, "karriereende": karriereende}
+    assert "career_end_before_national_squad" not in finding_ids(check(params))
+
+
+@pytest.mark.parametrize(
+    ("nationalkader", "karriereende"),
+    [
+        ("2006", "2004/05"),
+        ("2001", "1999/00"),
+        ("2007", "2004 (Halle), 2006 (Freiluft)"),
+        ("2013", "2004 (Comeback 2008, endgültig 2012)"),
+    ],
+)
+def test_multi_year_career_end_before_national_squad_is_flagged(
+    nationalkader, karriereende
+):
+    # The latest year of the career end is still before the squad start.
+    params = {"nationalkader": nationalkader, "karriereende": karriereende}
+    finding = finding_by_id(check(params), "career_end_before_national_squad")
+    assert karriereende in finding.message
+
+
+@pytest.mark.parametrize(
+    ("nationalkader", "karriereende"),
+    [
+        # Regression tests: parse_date reads these as their first year
+        # (2004 / 1999), which is before the squad start.
+        ("2005", "2004/05"),
+        ("2000", "1999/00"),
+        ("2006", "2004 (Halle), 2006 (Freiluft)"),
+        ("2006", "2004 (Comeback 2008, endgültig 2012)"),
+        ("2012", "2004 (Comeback 2008, endgültig 2012)"),
+    ],
+)
+def test_multi_year_career_end_not_before_national_squad_no_finding(
     nationalkader, karriereende
 ):
     params = {"nationalkader": nationalkader, "karriereende": karriereende}
@@ -890,12 +926,50 @@ def test_career_end_not_before_latest_medal_no_finding(karriereende):
         "2004/5",  # same, single-digit short form
         "2004 (Comeback 2008, endgültig 2012)",
         "2004 (Halle), 2006 (Freiluft)",
+        "2004 bzw. 2008",  # unclear which year counts, so skipped
+        "2004 (Comeback 2008)",  # no final end, so skipped
     ],
 )
 def test_career_end_with_several_years_no_finding(karriereende):
     # Regression test: parse_date reads these as their first year (2004),
     # which used to look like a career end before the 2005 medal.
     params = _career_end_and_medals(karriereende, 2001, 2005)
+    assert "career_end_before_medal" not in finding_ids(check(params))
+
+
+@pytest.mark.parametrize(
+    ("karriereende", "latest_medal"),
+    [
+        ("2004/05", 2006),
+        ("1999/00", 2001),
+        ("2004 (Halle), 2006 (Freiluft)", 2007),
+        ("2004 (Comeback 2008, endgültig 2012)", 2013),
+        ("2004<ref>Abgerufen am 2. März 2015.</ref>", 2006),
+    ],
+)
+def test_multi_year_career_end_before_latest_medal_is_flagged(
+    karriereende, latest_medal
+):
+    # The latest year of the career end is still before the latest medal.
+    params = _career_end_and_medals(karriereende, 2001, latest_medal)
+    finding = finding_by_id(check(params), "career_end_before_medal")
+    assert karriereende in finding.message
+    assert str(latest_medal) in finding.message
+
+
+@pytest.mark.parametrize(
+    ("karriereende", "latest_medal"),
+    [
+        ("1999/00", 2000),
+        ("2004 (Halle), 2006 (Freiluft)", 2006),
+        ("2004 (Comeback 2008, endgültig 2012)", 2010),
+        ("2004<ref>Abgerufen am 2. März 2015.</ref>", 2004),
+    ],
+)
+def test_multi_year_career_end_not_before_latest_medal_no_finding(
+    karriereende, latest_medal
+):
+    params = _career_end_and_medals(karriereende, 1998, latest_medal)
     assert "career_end_before_medal" not in finding_ids(check(params))
 
 

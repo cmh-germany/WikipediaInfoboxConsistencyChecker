@@ -534,3 +534,76 @@ def test_single_year_date_range_one_year(value, expected):
 )
 def test_single_year_date_range_ambiguous_or_unparseable_is_none(value):
     assert parse.single_year_date_range(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # Single year or date: read as before.
+        ("2004", 2004),
+        ("12. August 2017", 2017),
+        ("2017-08-12", 2017),
+        ("{{DATUM|12|8|2017}}", 2017),
+        ("[[2004]]", 2004),
+        ("2004 (Halle)", 2004),
+        # Season: its second year, also across a century.
+        ("2004/05", 2005),
+        ("2004/5", 2005),
+        ("2004/2005", 2005),
+        ("2004 / 05", 2005),
+        ("1999/00", 2000),
+        ("1999/2000", 2000),
+        ("1999/0", 2000),
+        # Separate indoor/outdoor ends: the later one, in either order.
+        ("2004 (Halle), 2006 (Freiluft)", 2006),
+        ("2006 (Freiluft), 2004 (Halle)", 2006),
+        ("2004 (Halle)<br />2006 (Freiluft)", 2006),
+        ("12. März 2004 (Halle); 2006 (Freiluft)", 2006),
+        # Comeback with a final end.
+        ("2004 (Comeback 2008, endgültig 2012)", 2012),
+        ("2004 (Comeback: 2008, endgültig: 2012)", 2012),
+        # Years in refs and comments don't count.
+        ("2004<ref>Abgerufen am 2. März 2015.</ref>", 2004),
+        ("2004/05<ref>Bericht vom 1. Mai 2010</ref>", 2005),
+        ("2004 <!-- 2010? -->", 2004),
+        (
+            "2004 (Halle), 2006 (Freiluft)<ref>Interview, 12. Mai 2016</ref>",
+            2006,
+        ),
+    ],
+)
+def test_latest_career_end_year(value, expected):
+    assert parse.latest_career_end_year(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "unbekannt",
+        "?",
+        "Mai 2015",
+        # Not a season: the second year isn't the following one.
+        "2004/2008",
+        "2004/07",
+        # A dash may be a range or a year-month, not a season.
+        "2004-05",
+        "2004–05",
+        "1955-1972",
+        # Real values from the corpus whose meaning is unclear.
+        "2008 bzw. 2014",
+        "1993 bzw. 1999",
+        # Comeback without a final end, or out of order.
+        "2004 (Comeback 2008)",
+        "2004 (Comeback 2012, endgültig 2008)",
+        # A part without a label, or with a year in its label.
+        "2004, 2006",
+        "2004 (Halle), 2006",
+        "2004 (Halle), 2006 (ab 2007 Trainer)",
+        "unbekannt (Halle), 2006 (Freiluft)",
+        # Nothing left once refs and comments are dropped.
+        "<ref>Abgerufen am 2. März 2015.</ref>",
+    ],
+)
+def test_latest_career_end_year_ambiguous_or_unparseable_is_none(value):
+    assert parse.latest_career_end_year(value) is None
