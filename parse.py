@@ -2,6 +2,7 @@
 wikitext, and provides a small helper to parse (possibly incomplete)
 date values."""
 
+import calendar
 import re
 from collections import namedtuple
 from datetime import date
@@ -362,11 +363,26 @@ _YEAR_ONLY_RE = re.compile(r"^(\d{3,4})\b")
 _DATUM_TEMPLATE_RE = re.compile(r"\{\{\s*DATUM\s*\|([^}]*)\}\}", re.IGNORECASE)
 
 
+def _calendar_date_parts(year: int, month: int, day: int) -> DateParts | None:
+    """DateParts for a full date, or None if month or day don't exist
+    (month 13, 31 February, 29 February outside a leap year, month or
+    day 0). Such a value is treated exactly like an unrecognized format,
+    i.e. "unparseable", rather than handed on as a bogus date. Only the
+    month and day are checked: the year is left alone on purpose, see
+    date_range."""
+    if not 1 <= month <= 12:
+        return None
+    if not 1 <= day <= calendar.monthrange(year, month)[1]:
+        return None
+    return DateParts(year, month, day)
+
+
 def parse_date(value):
     """Tries to extract a DateParts tuple from an infobox date value
     (free text, ISO date, or a {{DATUM|...}} template call). Returns
-    None if the format isn't recognized -- that is not an error, it
-    just means "not evaluable" for date-based rules."""
+    None if the format isn't recognized or the date doesn't exist in the
+    calendar (e.g. "31. Februar 1995") -- that is not an error, it just
+    means "not evaluable" for date-based rules."""
     if not value:
         return None
 
@@ -377,11 +393,8 @@ def parse_date(value):
         inner = [p.strip() for p in m.group(1).split("|")]
         nums = [p for p in inner if re.match(r"^\d{1,4}$", p)]
         if len(nums) >= 3:
-            day, month, year = nums[0], nums[1], nums[2]
-            try:
-                return DateParts(int(year), int(month), int(day))
-            except ValueError:
-                pass
+            day, month, year = (int(n) for n in nums[:3])
+            return _calendar_date_parts(year, month, day)
         text = re.sub(_DATUM_TEMPLATE_RE, "", text).strip()
 
     # Resolve wikilinks like [[12. März]] [[1995]] to plain text
@@ -391,17 +404,13 @@ def parse_date(value):
     m = _ISO_DATE_RE.match(text)
     if m:
         year, month, day = (int(x) for x in m.groups())
-        return DateParts(year, month, day)
+        return _calendar_date_parts(year, month, day)
 
     m = _GERMAN_DATE_RE.search(text)
     if m:
         day_str, month_str, year_str = m.groups()
-        month = MONTHS.get(month_str.lower())
-        if month:
-            try:
-                return DateParts(int(year_str), month, int(day_str))
-            except ValueError:
-                return None
+        if german_month := MONTHS.get(month_str.lower()):
+            return _calendar_date_parts(int(year_str), german_month, int(day_str))
 
     m = _YEAR_ONLY_RE.match(text)
     if m:
