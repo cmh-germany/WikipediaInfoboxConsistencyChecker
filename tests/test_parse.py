@@ -540,6 +540,112 @@ def test_parse_date_austrian_feber_spelling_variant():
     assert parse.parse_date("5. Feber 1979") == DateParts(1979, 2, 5)
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # Real values from the corpus (issue #39).
+        ("Juni 2021", DateParts(2021, 6, None)),
+        ("Jänner 2004 <small>(international)</small>", DateParts(2004, 1, None)),
+        ("Mitte September 2021", DateParts(2021, 9, None)),
+        ("Ende [[Februar]] [[2025]]", DateParts(2025, 2, None)),
+        ("Maerz 1999", DateParts(1999, 3, None)),
+        ("anfang dezember 1999", DateParts(1999, 12, None)),
+        ("Mai 2015<ref>Bericht</ref>", DateParts(2015, 5, None)),
+        # A full date still wins, wherever it is.
+        ("Mai 2015 (offiziell 1. Juni 2016)", DateParts(2016, 6, 1)),
+    ],
+)
+def test_parse_date_month_and_year_without_day(value, expected):
+    assert parse.parse_date(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value", ["Foo 2021", "Jan. 2021", "Junii 2021", "Juni 20215", "seit Juni 2021"]
+)
+def test_parse_date_month_and_year_invalid_returns_none(value):
+    assert parse.parse_date(value) is None
+
+
+def test_parse_date_month_and_year_only_at_the_start():
+    # A leading year keeps its reading; a later month and year is context.
+    assert parse.parse_date("2004 (Mai 2006 Comeback)") == DateParts(2004, None, None)
+
+
+def test_date_range_of_parsed_month_and_year_spans_the_month():
+    assert parse.date_range(parse.parse_date("Februar 2024")) == (
+        date(2024, 2, 1),
+        date(2024, 2, 29),
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "31. Februar 1995",
+        "[[31. Februar]] [[1995]]",
+        "2020-13-45",
+        "{{DATUM|31|2|1995}}",
+        "29. Februar 2023 (Halle)",
+        "31.02.2017",
+        "45.13.2017",
+        "31.02.2017 <small>(Stand)</small>",
+    ],
+)
+def test_is_impossible_date_true_for_nonexistent_full_date(value):
+    assert parse.is_impossible_date(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "29. Februar 2024",
+        "Juni 2021",
+        "2021",
+        "Karriereende",
+        "31. Foo 1995",
+        "13.01.2017",
+        "29.02.2024",
+    ],
+)
+def test_is_impossible_date_false_otherwise(value):
+    assert not parse.is_impossible_date(value)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("13.01.2017", DateParts(2017, 1, 13)),
+        ("4. 1. 2023", DateParts(2023, 1, 4)),
+        ("13.01.2017<ref>x</ref>", DateParts(2017, 1, 13)),
+        ("13.01.2017 <small>(Stand)</small>", DateParts(2017, 1, 13)),
+        # As written, without the calendar check.
+        ("31.02.2017", DateParts(2017, 2, 31)),
+    ],
+)
+def test_numeric_date_reads_leading_numeric_date(value, expected):
+    assert parse.numeric_date(value) == expected
+    # parse_date deliberately doesn't read numeric dates (yet).
+    assert parse.parse_date(value) is None
+
+
+@pytest.mark.parametrize("value", ["", "2017", "Stand: 13.01.2017", "13.01.20171"])
+def test_numeric_date_none_without_leading_numeric_date(value):
+    assert parse.numeric_date(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("13.01.2017 <small>(Stand)</small>", "13.01.2017 (Stand)"),
+        ("um 1914<ref>Bericht</ref>", "um 1914"),
+        ("[[Juni]] [[2021]] <!-- x -->", "Juni 2021"),
+    ],
+)
+def test_plain_date_text_drops_refs_comments_links_and_tags(value, expected):
+    assert parse.plain_date_text(value) == expected
+
+
 def test_parse_date_unrecognized_free_text_returns_none():
     # Deliberately not a supported format (decade text, not a year).
     assert parse.parse_date("etwa in den 1990er Jahren") is None
@@ -616,6 +722,8 @@ def test_single_year_date_range_impossible_calendar_date_is_none():
         ("[[12. März]] [[2005]]", DateParts(2005, 3, 12)),
         ("2005-03-12", DateParts(2005, 3, 12)),
         ("{{DATUM|12|3|2005}} bis 2010", DateParts(2005, 3, 12)),
+        ("Mai 2010", DateParts(2010, 5, None)),
+        ("[[Mai]] [[2010]] {{SVN}}", DateParts(2010, 5, None)),
     ],
 )
 def test_parse_leading_date_reads_only_the_start(value, expected):
@@ -623,7 +731,7 @@ def test_parse_leading_date_reads_only_the_start(value, expected):
 
 
 @pytest.mark.parametrize(
-    "value", ["", "?", "seit 2010", "ab 1. Januar 2013", "Mai 2010"]
+    "value", ["", "?", "seit 2010", "ab 1. Januar 2013", "ab Mai 2010", "Foo 2010"]
 )
 def test_parse_leading_date_without_leading_date_returns_none(value):
     assert parse.parse_leading_date(value) is None
@@ -739,6 +847,9 @@ def test_single_year_date_range_ambiguous_or_unparseable_is_none(value):
         ("{{DATUM|12|8|2017}}", 2017),
         ("[[2004]]", 2004),
         ("2004 (Halle)", 2004),
+        ("Mai 2015", 2015),
+        ("Jänner 2004 <small>(international)</small>", 2004),
+        ("Mai 2004 (Halle), 2006 (Freiluft)", 2006),
         # Season: its second year, also across a century.
         ("2004/05", 2005),
         ("2004/5", 2005),
@@ -775,7 +886,7 @@ def test_latest_career_end_year(value, expected):
         "",
         "unbekannt",
         "?",
-        "Mai 2015",
+        "Jan. 2015",
         # Not a season: the second year isn't the following one.
         "2004/2008",
         "2004/07",
