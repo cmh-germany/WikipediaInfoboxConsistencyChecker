@@ -403,6 +403,30 @@ def test_parse_date_empty_returns_none():
     assert parse.parse_date("") is None
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2013", DateParts(2013, None, None)),
+        ("2002 {{SVN}}", DateParts(2002, None, None)),
+        ("1955–1972", DateParts(1955, None, None)),
+        ("1999 (ab 1. Januar 2013 für Deutschland)", DateParts(1999, None, None)),
+        ("12. März 2005 (Halle)", DateParts(2005, 3, 12)),
+        ("[[12. März]] [[2005]]", DateParts(2005, 3, 12)),
+        ("2005-03-12", DateParts(2005, 3, 12)),
+        ("{{DATUM|12|3|2005}} bis 2010", DateParts(2005, 3, 12)),
+    ],
+)
+def test_parse_leading_date_reads_only_the_start(value, expected):
+    assert parse.parse_leading_date(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value", ["", "?", "seit 2010", "ab 1. Januar 2013", "Mai 2010"]
+)
+def test_parse_leading_date_without_leading_date_returns_none(value):
+    assert parse.parse_leading_date(value) is None
+
+
 # ---------------------------------------------------------------------
 # date_range
 # ---------------------------------------------------------------------

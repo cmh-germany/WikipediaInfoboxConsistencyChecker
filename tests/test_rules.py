@@ -427,6 +427,8 @@ def test_career_end_before_national_squad_is_flagged(nationalkader, karriereende
         # Later career end; a range's end year is not the start.
         ("2010", "2015"),
         ("1955–1972", "1960"),
+        # A full date in trailing context is not the start (review of #131).
+        ("1999 (ab 1. Januar 2013 für Deutschland)", "2010"),
     ],
 )
 def test_career_end_not_before_national_squad_no_finding(nationalkader, karriereende):
