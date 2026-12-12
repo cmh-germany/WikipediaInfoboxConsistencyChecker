@@ -410,6 +410,30 @@ def parse_date(value):
     return None
 
 
+_WIKILINK_RE = re.compile(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")
+_LEADING_ISO_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\b")
+
+
+def parse_leading_date(value: str) -> DateParts | None:
+    """Like parse_date, but only accepts a date or year at the very
+    start of the value. parse_date finds a full date anywhere in the
+    text, so "1999 (ab 1. Januar 2013 für Deutschland)" would read as
+    2013; for a "since ..." field like nationalkader only the leading
+    date is the start, and anything else means "not evaluable"."""
+    if not value:
+        return None
+    text = _WIKILINK_RE.sub(r"\2", value.strip()).strip()
+    for pattern in (
+        _DATUM_TEMPLATE_RE,
+        _GERMAN_DATE_RE,
+        _LEADING_ISO_DATE_RE,
+        _YEAR_ONLY_RE,
+    ):
+        if m := pattern.match(text):
+            return parse_date(m.group(0))
+    return None
+
+
 def date_range(parts):
     """Converts DateParts (possibly with unknown month/day) into an
     (earliest_possible_date, latest_possible_date) pair of

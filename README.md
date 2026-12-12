@@ -673,6 +673,7 @@ flagged:
 | `status_deceased_without_death_date` | high | Deceased status without a death date |
 | `deceased_but_living_person_category` | high | Deceased but still in the living-people category |
 | `career_end_despite_active` | high | Career end given despite active status |
+| `career_end_before_national_squad` | high | Career end before national squad start |
 | `implausible_age_at_death` | high | Implausible age at death |
 | `medal_count_mismatch` | high | Medal count mismatch |
 | `medal_before_birth` | high | Medal year before birth |
@@ -888,6 +889,13 @@ documented there keeps working.
   calls are not recognized -- in that case the affected rule is silently
   skipped for that article (no false positive, but also no check
   performed).
+* `nationalkader` is rendered as "seit <value>", so only the date or year
+  at its very start is read as the squad start; trailing context is
+  ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
+  `1999 (ab 1. Januar 2013 für Deutschland)`).
+  `career_end_before_national_squad` only compares years, so a career
+  end in the squad's start year is never flagged, and a value without a
+  leading date or year (`?`, `seit 2010`) is skipped.
 * The `nation` field is checked both as a bare ISO-3166-1 code (`ETH`, the
   documented form) and as one or more flag template calls (`{{JAM}}`, the
   more common real-world form, including multiple codes for athletes who
@@ -913,10 +921,11 @@ documented there keeps working.
 * `career_end_before_medal` compares `karriereende` with the most recent
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
-  well; such findings can be suppressed (see `suppressions.json`). A
-  `karriereende` naming more than one year or a season (`2004/05`,
-  `2004 (Halle), 2006 (Freiluft)`, `2004 (Comeback 2008, endgültig
-  2012)`) is skipped entirely rather than read as its first year.
+  well; such findings can be suppressed (see `suppressions.json`). This
+  rule and `career_end_before_national_squad` skip a `karriereende`
+  naming more than one year or a season (`2004/05`, `2004 (Halle), 2006
+  (Freiluft)`, `2004 (Comeback 2008, endgültig 2012)`) entirely rather
+  than read it as its first year.
 * The medal-count cross-check compares individual `medaillen` entries
   against the declared totals in `Medaillenspiegel` per competition (e.g.
   "Olympische Spiele", "Weltmeisterschaften"), matching each side's category
