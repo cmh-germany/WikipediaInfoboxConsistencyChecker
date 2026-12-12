@@ -18,6 +18,7 @@ from parse import (
     medal_counts_by_category,
     medal_totals_by_category,
     parse_date,
+    parse_leading_date,
 )
 
 VERY_HIGH = "very high"
@@ -461,11 +462,12 @@ def check_career_end_despite_paused(ctx: Context) -> list[Finding]:
 
 def check_career_end_before_national_squad(ctx: Context) -> list[Finding]:
     """Flags a career end in an earlier year than the national squad
-    start. The template renders nationalkader as "seit <value>", so its
-    leading year (parse_date ignores trailing context like "2002 {{SVN}}"
-    or the end of "1955–1972") is the start. Years are compared, not
-    dates, so a same-year career end is never flagged."""
-    squad = date_range(parse_date(ctx.get("nationalkader")))
+    start. The template renders nationalkader as "seit <value>", so only
+    the date or year at its very start counts (parse_leading_date), never
+    one in trailing context like "2002 {{SVN}}", the end of "1955–1972"
+    or "1999 (ab 1. Januar 2013 ...)". Years are compared, not dates, so
+    a same-year career end is never flagged."""
+    squad = date_range(parse_leading_date(ctx.get("nationalkader")))
     career_end = date_range(parse_date(ctx.get("karriereende")))
     if not (squad and career_end) or career_end[1].year >= squad[0].year:
         return []

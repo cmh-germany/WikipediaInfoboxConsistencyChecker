@@ -888,11 +888,13 @@ documented there keeps working.
   calls are not recognized -- in that case the affected rule is silently
   skipped for that article (no false positive, but also no check
   performed).
-* `nationalkader` is rendered as "seit <value>", so its leading year is
-  read as the squad start; trailing context is ignored (`2002 {{SVN}}`,
-  the end year of `1955–1972`). `career_end_before_national_squad` only
-  compares years, so a career end in the squad's start year is never
-  flagged, and a value without a leading year (`?`) is skipped.
+* `nationalkader` is rendered as "seit <value>", so only the date or year
+  at its very start is read as the squad start; trailing context is
+  ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
+  `1999 (ab 1. Januar 2013 für Deutschland)`).
+  `career_end_before_national_squad` only compares years, so a career
+  end in the squad's start year is never flagged, and a value without a
+  leading date or year (`?`, `seit 2010`) is skipped.
 * The `nation` field is checked both as a bare ISO-3166-1 code (`ETH`, the
   documented form) and as one or more flag template calls (`{{JAM}}`, the
   more common real-world form, including multiple codes for athletes who
