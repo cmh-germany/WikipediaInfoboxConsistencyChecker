@@ -239,6 +239,39 @@ def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
     assert parse.extract_implausible_medal_years(value) == []
 
 
+@pytest.mark.parametrize(
+    "year_place",
+    [
+        "Doha&#160;2019",  # the entity's digits aren't a number "160"
+        "Doha&nbsp;2019",
+        "Doha&#x202F;2019",
+        "1.&#8211;3. Juli 2019",
+        "4×100 m Rom 2019",  # a distance before the year
+        "400-m-Hürden Rom 2019",
+    ],
+)
+def test_medal_year_not_confused_by_entities_or_distances(year_place):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert parse.extract_medal_years(value) == [2019]
+    assert parse.extract_implausible_medal_years(value) == []
+
+
+@pytest.mark.parametrize(
+    ("year_place", "expected"),
+    [
+        ("Rom 2105", "2105"),
+        ("Rom 205", "205"),
+        ("20190", "20190"),  # not split into 2019 + 0
+        ("400 m Rom 2105", "2105"),  # an implausible 4-digit year still wins
+        ("Doha&#160;205", "205"),
+    ],
+)
+def test_implausible_medal_year_candidate(year_place, expected):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert parse.extract_medal_years(value) == []
+    assert parse.extract_implausible_medal_years(value) == [expected]
+
+
 def test_medal_year_after_short_count_is_used():
     # Real entry (Harald Schmid): a count prefix before the years.
     value = "{{Medaillen Sommersport|Gold|12-mal:<br />1977, 1978, 1980|400 m Hürden}}"

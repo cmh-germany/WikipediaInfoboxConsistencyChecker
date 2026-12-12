@@ -876,7 +876,7 @@ def test_medal_implausibly_young_is_flagged():
     assert finding_by_id(findings, "medal_implausibly_young").severity == "low"
 
 
-@pytest.mark.parametrize("year", ["2105", "205", "1799", "1023"])
+@pytest.mark.parametrize("year", ["2105", "205", "1799", "1023", "20190"])
 def test_implausible_medal_year_is_flagged(year):
     # Issue #24: a typo'd medal year is reported as such, instead of
     # being silently dropped or compared with the birth date (a "1023"
@@ -914,7 +914,19 @@ def test_implausible_huge_medal_year_is_shortened_in_message():
 
 
 @pytest.mark.parametrize(
-    "year_place", ["1800 Testort", "Testort 2008", "2099 Testort", "Winnipeg", ""]
+    "year_place",
+    [
+        "1800 Testort",
+        "Testort 2008",
+        "2099 Testort",
+        "Winnipeg",
+        "",
+        "Doha&#160;2019",
+        "Doha&nbsp;2019",
+        "1.&#8211;3. Juli 2019",
+        "4×100 m Rom 1987",
+        "400-m-Hürden Rom 1987",
+    ],
 )
 def test_plausible_or_missing_medal_year_not_flagged(year_place):
     params = {
