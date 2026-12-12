@@ -459,9 +459,10 @@ def date_range(parts):
 
 
 _YEAR_TOKEN_RE = re.compile(r"(?<!\d)\d{3,4}(?!\d)")
-# A season like "2004/05" or "2004-05" (but not the "2004-05" of an ISO
-# date "2004-05-12", hence the lookahead for a further "-").
-_SEASON_RE = re.compile(r"(?<!\d)\d{4}\s*[/–-]\s*\d{2}(?![\d-])")
+# A season or span like "2004/05", "2004–5" or "2004-2005" (but not the
+# "2004-05" of an ISO date "2004-05-12", hence the lookahead for a
+# further "-").
+_SEASON_RE = re.compile(r"(?<!\d)\d{4}\s*[/–-]\s*\d{1,4}(?![\d-])")
 
 
 def single_year_date_range(value: str) -> tuple[date, date] | None:
