@@ -1035,6 +1035,20 @@ def test_implausible_medal_year_is_flagged(year):
     )
 
 
+def test_implausible_medal_year_not_hidden_by_ref_template():
+    # The #tag:ref's access date 2015 used to count as the entry's
+    # plausible year, hiding the 2105 typo.
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2105 Doha"
+            "{{#tag:ref|Ergebnisliste, abgerufen am 2. März 2015}}|100 m}}"
+        )
+    }
+    finding = finding_by_id(check(params), "medal_year_implausible")
+    assert "2105" in finding.message
+    assert "2015" not in finding.message
+
+
 def test_several_implausible_medal_years_in_one_finding():
     params = {
         "medaillen": (
@@ -1079,6 +1093,8 @@ def test_several_implausible_medal_years_in_one_finding():
         "[[Datei:Flagge.svg|100px]] Rom",
         "10&#160;000 Rom",
         "100 mH Rom 2019",
+        "2000 Metern Hindernis Rom 2019",
+        "1500 Metres",
     ],
 )
 def test_plausible_or_missing_medal_year_not_flagged(year_place):

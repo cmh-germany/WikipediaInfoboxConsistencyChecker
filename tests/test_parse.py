@@ -248,6 +248,12 @@ def test_plausible_medal_year_is_extracted_not_reported(year_place):
         "20191",
         "9" * 5000,  # far beyond int()'s default digit limit
         "4×400 m Staffel 205",
+        "1500 Metres",
+        "2000 Metern Hindernis",
+        "Rom{{Webarchiv|url=x|wayback=20150302}}",
+        "Rom{{FNZ|1|Ergebnisse 2105}}",
+        "Rom{{Literatur|Titel=Chronik|Jahr=2105}}",
+        "Rom{{#tag: ref|abgerufen am 2. März 2105}}",
     ],
 )
 def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
@@ -282,6 +288,16 @@ def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
         "1760 yd Rom 2019",
         "1000 Meilen Rom 2019",
         "1000 Meile Rom 2019",
+        "2000 Metern Hindernis Rom 2019",
+        "1500 Metres Rom 2019",
+        "1000 Kilometern Rom 2019",
+        "1000 Miles Rom 2019",
+        "1000 Yards Rom 2019",
+        # Footnote/citation templates are dropped, not read.
+        "Doha 2019{{#tag:ref|Ergebnisliste, abgerufen am 2. März 2015}}",
+        "{{efn|Stand 2015}}Doha 2019",
+        "{{Anm.|1999 annulliert}}Doha 2019",
+        "{{Internetquelle|url=x|titel=Ergebnisse 2015|abruf=2020-01-01}} Doha 2019",
         # Tags and templates separate digits instead of gluing them.
         "2019<br />2012 Rom",
         "2019<br>2012 Rom",
@@ -308,6 +324,10 @@ def test_medal_year_not_confused_by_entities_or_distances(year_place):
         ('<span style="color:#808080">Rom</span> 2105', 2105),
         ("Rom 205 2105", 2105),  # only 4-digit numbers are reported
         ("2105<br />20190", 2105),  # the tag separates the two numbers
+        # The ref's 2015 must not hide the typo as a plausible year.
+        ("2105 Doha{{#tag:ref|Ergebnisliste, abgerufen am 2. März 2015}}", 2105),
+        ("2105 Doha{{Ref|abgerufen 2015}}", 2105),
+        ("2105 Doha{{FN|2015}}", 2105),
     ],
 )
 def test_implausible_medal_year_candidate(year_place, expected):
