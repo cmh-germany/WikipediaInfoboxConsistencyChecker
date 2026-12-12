@@ -148,12 +148,30 @@ def extract_medal_years(value):
     Excluding such years here would silently disable
     rules.check_medal_year_before_birth for exactly the typo'd values
     it exists to catch -- the same bug as issue #23's date_range
-    window, applied to medal years instead of birth/death dates."""
+    window, applied to medal years instead of birth/death dates.
+
+    Takes only the first year of each entry, after dropping <ref>s and
+    comments: a citation's access date ("abgerufen am 2. März 2015") or a
+    later number in the place name would otherwise pose as an extra,
+    later medal. The first rather than a strictly leading year, since
+    some entries put the place first ("Leipzig 1986")."""
     years: list[int] = []
     for _color, year_place, _discipline in _iter_medal_entries(value):
-        text = visible_text(str(year_place.value))
-        years.extend(int(y) for y in re.findall(r"\d{4}", text))
+        if match := re.search(r"\d{4}", _year_place_text(year_place.value)):
+            years.append(int(match.group(0)))
     return years
+
+
+def _year_place_text(value: Any) -> str:
+    """The visible text of a medal entry's "Jahr Ort" argument, without
+    <ref>...</ref> footnotes and HTML comments."""
+    code = mwparserfromhell.parse(str(value))
+    for node in list(code.filter_tags(recursive=False)):
+        if str(node.tag).strip().lower() == "ref":
+            code.remove(node)
+    for comment in list(code.filter_comments(recursive=False)):
+        code.remove(comment)
+    return visible_text(str(code))
 
 
 _LEICHTATHLETIK_PREFIX_RE = re.compile(r"(?i)leichtathletik[-\s]*")

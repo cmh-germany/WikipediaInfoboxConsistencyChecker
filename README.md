@@ -907,7 +907,9 @@ documented there keeps working.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look
-  like years.
+  like years. Only the first year of each entry counts, after dropping
+  `<ref>` footnotes and comments, so e.g. a citation's access date is
+  never read as a later medal.
 * `career_end_before_medal` compares `karriereende` with the most recent
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
