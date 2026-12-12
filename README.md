@@ -680,6 +680,7 @@ flagged:
 | `height_implausible` / `weight_implausible` | high | Implausible height/weight |
 | `nation_code_unknown` | high | Unknown nation code |
 | `nation_code_wrong_case` | high | Nation code in the wrong letter case |
+| `career_end_before_medal` | medium | Career end before the most recent medal year |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |
@@ -914,7 +915,16 @@ documented there keeps working.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look
-  like years.
+  like years. Only the first year of each entry counts, after dropping
+  `<ref>` footnotes and comments, so e.g. a citation's access date is
+  never read as a later medal.
+* `career_end_before_medal` compares `karriereende` with the most recent
+  medal year regardless of the competition, so a medal from a masters/
+  senior/veteran event won after the elite career ended triggers it as
+  well; such findings can be suppressed (see `suppressions.json`). A
+  `karriereende` naming more than one year or a season (`2004/05`,
+  `2004 (Halle), 2006 (Freiluft)`, `2004 (Comeback 2008, endgültig
+  2012)`) is skipped entirely rather than read as its first year.
 * The medal-count cross-check compares individual `medaillen` entries
   against the declared totals in `Medaillenspiegel` per competition (e.g.
   "Olympische Spiele", "Weltmeisterschaften"), matching each side's category
