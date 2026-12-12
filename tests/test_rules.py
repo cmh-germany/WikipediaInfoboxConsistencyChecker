@@ -876,7 +876,7 @@ def test_medal_implausibly_young_is_flagged():
     assert finding_by_id(findings, "medal_implausibly_young").severity == "low"
 
 
-@pytest.mark.parametrize("year", ["2105", "205", "1799", "1023", "20190"])
+@pytest.mark.parametrize("year", ["2105", "1799", "1023"])
 def test_implausible_medal_year_is_flagged(year):
     # Issue #24: a typo'd medal year is reported as such, instead of
     # being silently dropped or compared with the birth date (a "1023"
@@ -898,19 +898,12 @@ def test_implausible_medal_year_is_flagged(year):
 def test_several_implausible_medal_years_in_one_finding():
     params = {
         "medaillen": (
-            "{{Medaillen Sommersport|Gold|2105 Doha|100 m|Silber|Rom 205|200 m}}"
+            "{{Medaillen Sommersport|Gold|2105 Doha|100 m|Silber|Rom 1799|200 m}}"
         )
     }
     findings = check(params)
     assert [f.rule_id for f in findings] == ["medal_year_implausible"]
-    assert findings[0].message.startswith("Medal entry years 2105, 205 are not")
-
-
-def test_implausible_huge_medal_year_is_shortened_in_message():
-    params = {"medaillen": "{{Medaillen Sommersport|Gold|" + "9" * 5000 + "|100 m}}"}
-    finding = finding_by_id(check(params), "medal_year_implausible")
-    assert "9999999999..." in finding.message
-    assert len(finding.message) < 100
+    assert findings[0].message.startswith("Medal entry years 2105, 1799 are not")
 
 
 @pytest.mark.parametrize(
@@ -933,6 +926,19 @@ def test_implausible_huge_medal_year_is_shortened_in_message():
         '<span style="color:#808080">Doha</span> 2019',
         '<span style="width:100px">Rom</span>',
         "Rom {{0|00}}",
+        # Never reported: not a 4-digit number (maintainer decision).
+        "Rom 205",
+        "20190",
+        "20191 Rom",
+        "9" * 5000,
+        # Markup separates rather than glues digits.
+        "2008<br />2012 Peking",
+        "Doha 2019<sup>1</sup>",
+        "Doha 2019{{FN|1}}",
+        "{{nowrap|Rom {{0|000}}}}",
+        "[[Datei:Flagge.svg|100px]] Rom",
+        "10&#160;000 Rom",
+        "100 mH Rom 2019",
     ],
 )
 def test_plausible_or_missing_medal_year_not_flagged(year_place):

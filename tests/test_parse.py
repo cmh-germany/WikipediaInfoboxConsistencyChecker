@@ -196,10 +196,8 @@ def test_extract_medal_years_empty_value():
     "year_place",
     [
         "2105 Doha",
-        "205 Doha",
         "1799 Doha",
         "1023 Doha",
-        "20190 Doha",  # used to be read as 2019
         "Doha 2105",  # place first, as in most real entries
         "[[Doha 2105]]",
     ],
@@ -234,9 +232,22 @@ def test_plausible_medal_year_is_extracted_not_reported(year_place):
         "4×400 m Staffel",  # distances only
         "10.000 m Rom",
         "10 000 m Rom",
+        "10&#160;000 m Rom",
+        "10&#160;000 Rom",  # a thousands group isn't a year even without unit
         '<span style="width:100px">Rom</span>',  # digits only in markup
         "Rom {{0|00}}",
+        "{{nowrap|Rom {{0|000}}}}",  # nested spacer
+        "[[Datei:Flagge 1999.svg|100px]] Rom",  # image link
+        "Rom 1000px",
         "Rom&#160;",
+        # 3- and 5+-digit numbers are never reported (maintainer decision).
+        "205 Doha",
+        "Rom 205",
+        "Doha&#160;205",
+        "20190 Doha",  # not split into 2019 + 0 either
+        "20191",
+        "9" * 5000,  # far beyond int()'s default digit limit
+        "4×400 m Staffel 205",
     ],
 )
 def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
@@ -266,6 +277,20 @@ def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
         "{{CAN|Olympische Sommerspiele 2019|2=2019 Montreal}}",
         "[[Leichtathletik-Weltmeisterschaften 2019|Doha 2019]]",
         "Rom 2105 2019",  # the first *plausible* year counts
+        "100 mH Rom 2019",
+        "10 Kilometer Rom 2019",
+        "1760 yd Rom 2019",
+        "1000 Meilen Rom 2019",
+        "1000 Meile Rom 2019",
+        # Tags and templates separate digits instead of gluing them.
+        "2019<br />2012 Rom",
+        "2019<br>2012 Rom",
+        "Doha 2019<sup>1</sup>",
+        "Doha 2019<sup>1234</sup>",  # footnote markers are dropped
+        "Doha 2019{{FN|1}}",
+        "<small>1</small>2019 Doha",
+        "{{nowrap|Rom {{0|000}}2019}}",
+        "[[Datei:Flagge 1999.svg|1800px]] Rom 2019",
     ],
 )
 def test_medal_year_not_confused_by_entities_or_distances(year_place):
@@ -277,13 +302,12 @@ def test_medal_year_not_confused_by_entities_or_distances(year_place):
 @pytest.mark.parametrize(
     ("year_place", "expected"),
     [
-        ("Rom 2105", "2105"),
-        ("Rom 205", "205"),
-        ("20190", "20190"),  # not split into 2019 + 0
-        ("400 m Rom 2105", "2105"),  # the distance is never a candidate
-        ("Doha&#160;205", "205"),
-        ("3000 m Hindernis Rom 2105", "2105"),
-        ('<span style="color:#808080">Rom</span> 2105', "2105"),
+        ("Rom 2105", 2105),
+        ("400 m Rom 2105", 2105),  # the distance is never a candidate
+        ("3000 m Hindernis Rom 2105", 2105),
+        ('<span style="color:#808080">Rom</span> 2105', 2105),
+        ("Rom 205 2105", 2105),  # only 4-digit numbers are reported
+        ("2105<br />20190", 2105),  # the tag separates the two numbers
     ],
 )
 def test_implausible_medal_year_candidate(year_place, expected):
@@ -302,18 +326,10 @@ def test_medal_year_after_short_count_is_used():
 def test_extract_implausible_medal_years_mixed_entries():
     value = (
         "{{Medaillen Sommersport|Gold|2105 Doha|100 m|Silber|2009 Berlin|200 m"
-        "|Bronze|Rom 205|400 m|Gold|Winnipeg|800 m}}"
+        "|Bronze|Rom 1799|400 m|Silber|Rom 205|200 m|Gold|Winnipeg|800 m}}"
     )
     assert parse.extract_medal_years(value) == [2009]
-    assert parse.extract_implausible_medal_years(value) == ["2105", "205"]
-
-
-def test_extract_implausible_medal_years_huge_digit_run_does_not_crash():
-    # Python 3.11+'s int() refuses digit runs beyond 4300 digits by
-    # default; such a run is returned as a string, never converted.
-    value = "{{Medaillen Sommersport|Gold|" + "9" * 5000 + " Doha|100 m}}"
-    assert parse.extract_medal_years(value) == []
-    assert parse.extract_implausible_medal_years(value) == ["9" * 5000]
+    assert parse.extract_implausible_medal_years(value) == [2105, 1799]
 
 
 def test_extract_medal_years_huge_digit_param_name_does_not_crash():
