@@ -779,6 +779,48 @@ def test_medal_years_real_bolt_plausible_no_finding(bolt_params):
     assert "medal_implausibly_young" not in ids
 
 
+def _career_end_and_medals(karriereende, *years):
+    entries = "|".join(f"Gold|{year} Testort|100 m" for year in years)
+    return {
+        "karriereende": karriereende,
+        "medaillen": f"{{{{Medaillen Sommersport|{entries}}}}}",
+    }
+
+
+def test_career_end_before_latest_medal_is_flagged():
+    # Real case from the #30 sample: Céline Thélamon, karriereende=2004
+    # with the most recent medal in 2005.
+    findings = check(_career_end_and_medals("2004", 2001, 2005, 2003))
+    finding = finding_by_id(findings, "career_end_before_medal")
+    assert finding.severity == "medium"
+    assert finding.params == ["karriereende", "medaillen"]
+    assert "2004" in finding.message
+    assert "2005" in finding.message
+
+
+@pytest.mark.parametrize(
+    "karriereende",
+    [
+        "2010",  # after all medals
+        "2005",  # bare year, same as the latest medal
+        "1. Januar 2005",  # full date, medal could still be later that year
+        "",
+        "unbekannt",  # unparseable
+    ],
+)
+def test_career_end_not_before_latest_medal_no_finding(karriereende):
+    params = _career_end_and_medals(karriereende, 2001, 2005)
+    assert "career_end_before_medal" not in finding_ids(check(params))
+
+
+def test_career_end_without_medals_no_finding():
+    assert "career_end_before_medal" not in finding_ids(check({"karriereende": "2004"}))
+
+
+def test_career_end_real_bolt_after_last_medal_no_finding(bolt_params):
+    assert "career_end_before_medal" not in finding_ids(check(bolt_params))
+
+
 def test_missing_birthplace_is_not_flagged():
     # Missing data isn't a consistency error; the former
     # missing_birthplace rule was removed in v0.4 (issue #41).
