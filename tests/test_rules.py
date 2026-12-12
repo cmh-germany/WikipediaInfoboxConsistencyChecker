@@ -443,6 +443,9 @@ def test_career_end_not_before_national_squad_no_finding(nationalkader, karriere
         ("seit 2010", "2000"),
         ("2010", "Mai 2000"),
         ("2010", "unbekannt"),
+        # Multi-year career ends aren't read as their first year.
+        ("2006", "2004 (Comeback 2008, endgültig 2012)"),
+        ("2005", "2004/05"),
         ("", "2000"),
         ("2010", ""),
     ],
