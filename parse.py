@@ -441,12 +441,37 @@ def parse_date(value):
     return _calendar_date_parts(parts.year, parts.month, parts.day)
 
 
+_HTML_TAG_RE = re.compile(r"<[^<>]*>")
+# A numeric German date "13.01.2017" at the start of a value. parse_date
+# doesn't read it (yet), but its day and month can still be checked.
+_NUMERIC_DATE_RE = re.compile(r"(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?!\d)")
+
+
+def plain_date_text(value: str) -> str:
+    """The visible text of a date value, without <ref>s, comments, link
+    targets and HTML tags ("13.01.2017 <small>(Stand)</small>" ->
+    "13.01.2017 (Stand)"), for checks that match a value's whole shape
+    rather than searching it for a date like parse_date does."""
+    return " ".join(_HTML_TAG_RE.sub(" ", _text_without_refs(value)).split())
+
+
+def numeric_date(value: str) -> DateParts | None:
+    """The numeric date ("13.01.2017") at the start of value as written,
+    without the calendar check, or None if there isn't one."""
+    if m := _NUMERIC_DATE_RE.match(plain_date_text(value)):
+        day, month, year = (int(x) for x in m.groups())
+        return DateParts(year, month, day)
+    return None
+
+
 def is_impossible_date(value: str) -> bool:
     """Whether value is written as a full date that doesn't exist in the
-    calendar ("31. Februar 1995", "2020-13-45"), which parse_date turns
-    into None just like an unrecognized format. Lets a rule tell a wrong
-    date apart from one the tool merely can't read."""
+    calendar ("31. Februar 1995", "2020-13-45", "31.02.2017"), which
+    parse_date turns into None just like an unrecognized format. Lets a
+    rule tell a wrong date apart from one the tool merely can't read."""
     parts = _parse_date_unchecked(value)
+    if parts is None:
+        parts = numeric_date(value)
     if parts is None or parts.day is None:
         return False
     return _calendar_date_parts(parts.year, parts.month, parts.day) is None

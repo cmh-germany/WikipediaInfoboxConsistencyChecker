@@ -706,12 +706,13 @@ The date fields (`geburtstag`, `sterbedatum`, `karriereende`,
 [Known Limitations](#known-limitations). A non-empty value that none of
 the rules can read a date from is reported, since every date-based rule
 silently skips it: as `date_impossible` if it's written as a date that
-doesn't exist (`31. Februar 1995`), otherwise as `date_unparseable`
-(e.g. `update=Karriereende`, or `19. August` without a year). The latter
-is worded cautiously, since the value may just be in a format the tool
-doesn't know yet. Some values are fine on purpose and not reported: `?`
-for unknown, an approximate date (`um 1914`, `ca. 1990`), and a numeric
-date (`13.01.2017`).
+doesn't exist (`31. Februar 1995`, `31.02.2017`), otherwise as
+`date_unparseable` (e.g. `update=Karriereende`, `19. August` without a
+year, or a placeholder such as `?`, `unbekannt`, `–` or `k. A.`). The
+latter is worded cautiously, since the value may just be in a format the
+tool doesn't know yet. Two forms are fine on purpose and not reported,
+even with a trailing `<ref>`, comment or `<small>` note: an approximate
+date (`um 1914`, `ca. 1990`) and a valid numeric date (`13.01.2017`).
 
 The former `missing_birthplace` rule was removed in v0.4: missing data
 isn't a consistency error. `--disable-rule missing_birthplace` or a
@@ -905,11 +906,12 @@ documented there keeps working.
   1914`), abbreviated month names (`Jan. 2015`) and more exotic
   `{{DATUM|...}}` calls are not recognized -- in that case the affected
   rules are skipped for that article (no false positive, but also no
-  check performed). Numeric and approximate dates are not reported as
-  `date_unparseable` either, since they are fine on purpose; other
-  unrecognized values are. Dates that don't exist in the calendar, such
-  as `2020-13-45`, `31. Februar 1995` or `29. Februar 2023`, are not
-  read as a (bogus) date but reported as `date_impossible`.
+  check performed). Valid numeric and approximate dates are not reported
+  as `date_unparseable` either, since they are fine on purpose; other
+  unrecognized values, placeholders like `?` included, are. Dates that
+  don't exist in the calendar, such as `2020-13-45`, `31. Februar 1995`,
+  `29. Februar 2023` or `31.02.2017`, are not read as a (bogus) date but
+  reported as `date_impossible`.
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
@@ -1019,10 +1021,10 @@ alongside #23:
 1,473 cached articles. Of their non-empty date fields, 24 couldn't be
 read before month-and-year parsing was added; 11 of them were month and
 year without a day (`Juni 2021`, `Ende Februar 2025`), which now parse
-without any new finding from the other rules. Of the remaining 13, 3 are
-reported (`update=Karriereende` twice, `update=19. August` without a
-year). Not reported: `?` (4), `um 1914` (1) and numeric dates like
-`13.01.2017` (5, all in `update`). No impossible calendar date occurred
+without any new finding from the other rules. Of the remaining 13, 7 are
+reported (`?` four times, `update=Karriereende` twice, `update=19.
+August` without a year). Not reported: `um 1914` (1) and valid numeric
+dates like `13.01.2017` (5, all in `update`). No impossible calendar date occurred
 in the sample, so `date_impossible` is covered by the tests only.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>

@@ -19,8 +19,10 @@ from parse import (
     latest_career_end_year,
     medal_counts_by_category,
     medal_totals_by_category,
+    numeric_date,
     parse_date,
     parse_leading_date,
+    plain_date_text,
 )
 
 VERY_HIGH = "very high"
@@ -392,14 +394,11 @@ def check_dates_in_future(ctx: Context) -> list[Finding]:
 
 # Every date field, in infobox order, for check_date_values.
 _DATE_FIELDS = ("geburtstag", "sterbedatum", "karriereende", "nationalkader", "update")
-# Values a date field may hold on purpose that no rule reads as a date:
-# "?" for unknown, an approximate date ("um 1914", "ca. 1990"), and a
-# numeric date ("13.01.2017"), which parse_date doesn't support yet.
-_UNKNOWN_DATE_RE = re.compile(r"^\?+$")
+# An approximate date ("um 1914", "ca. 1990"): fine on purpose, though
+# no rule reads a date from it.
 _APPROXIMATE_DATE_RE = re.compile(
     r"^(?:um|ca\.|circa|etwa)\s+(?P<date>.+)$", re.IGNORECASE
 )
-_NUMERIC_DATE_RE = re.compile(r"^\d{1,2}\.\s*\d{1,2}\.\s*\d{4}$")
 
 
 def _is_readable_date(field_name: str, value: str) -> bool:
@@ -420,19 +419,25 @@ def _is_readable_date(field_name: str, value: str) -> bool:
 
 
 def _is_deliberately_undated(value: str) -> bool:
-    if _UNKNOWN_DATE_RE.match(value) or _NUMERIC_DATE_RE.match(value):
+    """Whether value is a date no rule reads but that is fine on purpose:
+    a valid numeric date ("13.01.2017", which parse_date doesn't support
+    yet) or an approximate date ("um 1914"). Placeholders like "?" or
+    "unbekannt" are not: they're reported. Matched on the visible text,
+    so a trailing <ref> or <small> note doesn't hide the form."""
+    if numeric_date(value) is not None:
         return True
-    approximate = _APPROXIMATE_DATE_RE.match(value)
+    approximate = _APPROXIMATE_DATE_RE.match(plain_date_text(value))
     return approximate is not None and parse_date(approximate["date"]) is not None
 
 
 def check_date_values(ctx: Context) -> list[Finding]:
     """Flags a non-empty date field that no rule can read a date from:
     high if it's written as a date that doesn't exist in the calendar
-    ("31. Februar 1995"), otherwise low and worded cautiously, since the
-    value may just be in a format the tool doesn't know. Either way,
-    every date-based rule silently skips such a field. Forms that are
-    fine on purpose (see _is_deliberately_undated) aren't flagged."""
+    ("31. Februar 1995", "31.02.2017"), otherwise low and worded
+    cautiously, since the value may be a placeholder ("?", "unbekannt")
+    or just in a format the tool doesn't know. Either way, every
+    date-based rule silently skips such a field. Forms that are fine on
+    purpose (see _is_deliberately_undated) aren't flagged."""
     findings = []
     for field_name in _DATE_FIELDS:
         value = ctx.get(field_name)
@@ -454,11 +459,13 @@ def check_date_values(ctx: Context) -> list[Finding]:
                 Finding(
                     "date_unparseable",
                     LOW,
-                    f"{field_name}='{value}' could not be interpreted as a date.",
+                    f"{field_name}='{value}' is not a date, or could not be "
+                    "interpreted as one.",
                     params=[field_name],
                     note=(
-                        "Possibly a typo, or a format the tool doesn't recognize; "
-                        "date-based rules skip this field."
+                        "Possibly a placeholder for an unknown date, a typo, or "
+                        "a format the tool doesn't recognize; date-based rules "
+                        "skip this field."
                     ),
                 )
             )
