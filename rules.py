@@ -18,6 +18,7 @@ from parse import (
     medal_counts_by_category,
     medal_totals_by_category,
     parse_date,
+    single_year_date_range,
 )
 
 VERY_HIGH = "very high"
@@ -861,9 +862,10 @@ def check_career_end_before_medal(ctx: Context) -> list[Finding]:
     year of the most recent medal. Medal entries only carry a year, so a
     medal in the career end's own year is never flagged, and a partial
     career end (e.g. a bare year) is compared by its latest possible
-    date. Medium rather than high: a comeback after a declared
-    retirement is rare but real."""
-    career_end = date_range(parse_date(ctx.get("karriereende")))
+    date, while a value naming several years or a season ("2004/05")
+    is skipped (see single_year_date_range). Medium rather than high: a
+    comeback after a declared retirement is rare but real."""
+    career_end = single_year_date_range(ctx.get("karriereende"))
     years = extract_medal_years(ctx.get("medaillen"))
     if not (career_end and years):
         return []

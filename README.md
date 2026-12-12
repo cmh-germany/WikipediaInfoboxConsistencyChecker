@@ -911,7 +911,10 @@ documented there keeps working.
 * `career_end_before_medal` compares `karriereende` with the most recent
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
-  well; such findings can be suppressed (see `suppressions.json`).
+  well; such findings can be suppressed (see `suppressions.json`). A
+  `karriereende` naming more than one year or a season (`2004/05`,
+  `2004 (Halle), 2006 (Freiluft)`, `2004 (Comeback 2008, endgültig
+  2012)`) is skipped entirely rather than read as its first year.
 * The medal-count cross-check compares individual `medaillen` entries
   against the declared totals in `Medaillenspiegel` per competition (e.g.
   "Olympische Spiele", "Weltmeisterschaften"), matching each side's category

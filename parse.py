@@ -438,3 +438,25 @@ def date_range(parts):
         late = date(parts.year, late_month, 28)
 
     return (early, late)
+
+
+_YEAR_TOKEN_RE = re.compile(r"(?<!\d)\d{3,4}(?!\d)")
+# A season like "2004/05" or "2004-05" (but not the "2004-05" of an ISO
+# date "2004-05-12", hence the lookahead for a further "-").
+_SEASON_RE = re.compile(r"(?<!\d)\d{4}\s*[/–-]\s*\d{2}(?![\d-])")
+
+
+def single_year_date_range(value: str) -> tuple[date, date] | None:
+    """Like date_range(parse_date(value)), but only for a value naming
+    exactly one year; None for anything mentioning several ("2004
+    (Halle), 2006 (Freiluft)", "2004 (Comeback 2008, endgültig 2012)")
+    or a season ("2004/05"). parse_date reads such values as their first
+    year, which is fine for "when did it start" fields but makes
+    comparisons on a career end report contradictions that aren't there.
+    Any other year in the value (even one inside a <ref>) counts, so this
+    errs towards None, i.e. no finding."""
+    if not value or _SEASON_RE.search(value):
+        return None
+    if len(_YEAR_TOKEN_RE.findall(value)) != 1:
+        return None
+    return date_range(parse_date(value))
