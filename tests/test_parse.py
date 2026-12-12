@@ -481,6 +481,62 @@ def test_parse_date_empty_returns_none():
 
 
 @pytest.mark.parametrize(
+    "value",
+    [
+        "2020-13-45",
+        "1995-02-31",
+        "2023-02-29",
+        "2020-00-15",
+        "2020-05-00",
+        "31. Februar 1995",
+        "29. Februar 2023",
+        "31. April 2001",
+        "0. Mai 2001",
+        "{{DATUM|31|2|1995}}",
+        "{{DATUM|1|13|1995}}",
+        "{{DATUM|0|5|1995}}",
+        "[[31. Februar]] [[1995]]",
+    ],
+)
+def test_parse_date_impossible_calendar_date_returns_none(value):
+    # Regression test for issue #26: an impossible month/day used to
+    # come back as a bogus DateParts (e.g. DateParts(1995, 2, 31)) that
+    # only failed later inside date_range. It must be "unparseable" at
+    # parse time, exactly like an unrecognized format.
+    assert parse.parse_date(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("29. Februar 2024", DateParts(2024, 2, 29)),
+        ("2024-02-29", DateParts(2024, 2, 29)),
+        ("{{DATUM|29|2|2000}}", DateParts(2000, 2, 29)),
+        ("31. Dezember 1999", DateParts(1999, 12, 31)),
+        ("1. Januar 1900", DateParts(1900, 1, 1)),
+    ],
+)
+def test_parse_date_valid_calendar_edge_dates(value, expected):
+    assert parse.parse_date(value) == expected
+
+
+def test_parse_date_29_february_outside_leap_century_returns_none():
+    # 1900 is divisible by 100 but not 400, so not a leap year.
+    assert parse.parse_date("29. Februar 1900") is None
+
+
+@pytest.mark.parametrize(
+    "value", ["31. Februar 1995 (Halle)", "2020-13-45", "{{DATUM|31|2|1995}} bis 2010"]
+)
+def test_parse_leading_date_impossible_calendar_date_returns_none(value):
+    assert parse.parse_leading_date(value) is None
+
+
+def test_single_year_date_range_impossible_calendar_date_is_none():
+    assert parse.single_year_date_range("31. Februar 1995") is None
+
+
+@pytest.mark.parametrize(
     ("value", "expected"),
     [
         ("2013", DateParts(2013, None, None)),
@@ -561,6 +617,13 @@ def test_date_range_year_zero_returns_none():
     # year 1) -- still guarded, just via the date() construction
     # itself rather than a hand-picked plausibility window.
     assert parse.date_range(DateParts(0, None, None)) is None
+
+
+def test_date_range_hand_built_impossible_date_returns_none():
+    # parse_date never produces these any more (issue #26), but
+    # date_range still guards DateParts built by hand.
+    assert parse.date_range(DateParts(1995, 2, 31)) is None
+    assert parse.date_range(DateParts(1995, 13, None)) is None
 
 
 @pytest.mark.parametrize(
