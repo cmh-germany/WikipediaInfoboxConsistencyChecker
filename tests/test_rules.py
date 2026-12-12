@@ -396,6 +396,71 @@ def test_national_squad_plausible_real_mihambo_no_finding(mihambo_params):
     assert "national_squad_implausibly_young" not in finding_ids(findings)
 
 
+@pytest.mark.parametrize(
+    ("nationalkader", "karriereende"),
+    [
+        ("2010", "2008"),
+        ("2010", "31. Dezember 2009"),
+        ("2010", "2009-06-30"),
+        # Real-world shapes: trailing nation template, start-end range.
+        ("2002 {{SVN}}", "2001"),
+        ("1955–1972", "1950"),
+        ("2013 (1999–2013: Ghana)", "2012"),
+    ],
+)
+def test_career_end_before_national_squad_is_flagged(nationalkader, karriereende):
+    params = {"nationalkader": nationalkader, "karriereende": karriereende}
+    finding = finding_by_id(check(params), "career_end_before_national_squad")
+    assert finding.severity == "high"
+    assert finding.params == ["nationalkader", "karriereende"]
+    assert nationalkader in finding.message
+    assert karriereende in finding.message
+
+
+@pytest.mark.parametrize(
+    ("nationalkader", "karriereende"),
+    [
+        # Same year, also when one side is a full date.
+        ("2010", "2010"),
+        ("2010", "1. Januar 2010"),
+        ("15. Mai 2010", "2010-03-01"),
+        # Later career end; a range's end year is not the start.
+        ("2010", "2015"),
+        ("1955–1972", "1960"),
+    ],
+)
+def test_career_end_not_before_national_squad_no_finding(nationalkader, karriereende):
+    params = {"nationalkader": nationalkader, "karriereende": karriereende}
+    assert "career_end_before_national_squad" not in finding_ids(check(params))
+
+
+@pytest.mark.parametrize(
+    ("nationalkader", "karriereende"),
+    [
+        ("?", "2000"),
+        ("seit 2010", "2000"),
+        ("2010", "Mai 2000"),
+        ("2010", "unbekannt"),
+        ("", "2000"),
+        ("2010", ""),
+    ],
+)
+def test_career_end_before_national_squad_unparseable_no_finding(
+    nationalkader, karriereende
+):
+    params = {"nationalkader": nationalkader, "karriereende": karriereende}
+    assert "career_end_before_national_squad" not in finding_ids(check(params))
+
+
+def test_career_end_before_national_squad_real_drechsler_no_finding(
+    drechsler_params,
+):
+    # Drechsler's nationalkader is empty; give it a start before her
+    # real career end (2004) to exercise the rule on a full infobox.
+    params = {**drechsler_params, "nationalkader": "1981"}
+    assert "career_end_before_national_squad" not in finding_ids(check(params))
+
+
 # ---------------------------------------------------------------------
 # groesse / gewicht
 # ---------------------------------------------------------------------
