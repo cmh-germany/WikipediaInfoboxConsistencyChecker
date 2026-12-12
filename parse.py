@@ -491,17 +491,33 @@ def numeric_date(value: str) -> DateParts | None:
     return parts
 
 
+def _is_impossible(parts: DateParts | None) -> bool:
+    if parts is None or parts.day is None:
+        return False
+    return _calendar_date_parts(parts.year, parts.month, parts.day) is None
+
+
 def is_impossible_date(value: str) -> bool:
     """Whether value is written as a full date that doesn't exist in the
     calendar ("31. Februar 1995", "2020-13-45", "31.02.2017"), which
     parse_date turns into None just like an unrecognized format. Lets a
-    rule tell a wrong date apart from one the tool merely can't read."""
-    parts = _parse_date_unchecked(value)
-    if parts is None and (leading := _leading_numeric_date(value)) is not None:
-        parts = leading[0]
-    if parts is None or parts.day is None:
-        return False
-    return _calendar_date_parts(parts.year, parts.month, parts.day) is None
+    rule tell a wrong date apart from one the tool merely can't read. A
+    leading numeric date is checked first, since parse_date would
+    otherwise read a later date in the text instead ("31.02.2017 (Stand
+    1. Mai 2017)")."""
+    if (leading := _leading_numeric_date(value)) is not None:
+        return _is_impossible(leading[0])
+    return _is_impossible(_parse_date_unchecked(value))
+
+
+def is_impossible_leading_date(value: str) -> bool:
+    """is_impossible_date for just the date or year at the start of
+    value, the part parse_leading_date reads; a later date ("seit 2010
+    (ab 31. Februar 2013 ...)") doesn't count."""
+    if (leading := _leading_numeric_date(value)) is not None:
+        return _is_impossible(leading[0])
+    text = _leading_date_text(value)
+    return text is not None and is_impossible_date(text)
 
 
 _WIKILINK_RE = re.compile(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")
@@ -514,6 +530,13 @@ def parse_leading_date(value: str) -> DateParts | None:
     text, so "1999 (ab 1. Januar 2013 für Deutschland)" would read as
     2013; for a "since ..." field like nationalkader only the leading
     date is the start, and anything else means "not evaluable"."""
+    text = _leading_date_text(value)
+    return parse_date(text) if text is not None else None
+
+
+def _leading_date_text(value: str) -> str | None:
+    """The text of the date or year at the very start of value (without
+    wikilink markup), or None if it doesn't start with one."""
     if not value:
         return None
     text = _WIKILINK_RE.sub(r"\2", value.strip()).strip()
@@ -525,7 +548,7 @@ def parse_leading_date(value: str) -> DateParts | None:
         _YEAR_ONLY_RE,
     ):
         if m := pattern.match(text):
-            return parse_date(m.group(0))
+            return m.group(0)
     return None
 
 

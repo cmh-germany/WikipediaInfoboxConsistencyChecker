@@ -704,15 +704,20 @@ itself is flagged separately as `status_code_spelled_out`.
 The date fields (`geburtstag`, `sterbedatum`, `karriereende`,
 `nationalkader`, `update`) are read as described under
 [Known Limitations](#known-limitations). A non-empty value that none of
-the rules can read a date from is reported, since every date-based rule
-silently skips it: as `date_impossible` if it's written as a date that
-doesn't exist (`31. Februar 1995`, `31.02.2017`), otherwise as
-`date_unparseable` (e.g. `update=Karriereende`, `19. August` without a
-year, or a placeholder such as `?`, `unbekannt`, `–` or `k. A.`). The
-latter is worded cautiously, since the value may just be in a format the
-tool doesn't know yet. Two forms are fine on purpose and not reported,
-even with a trailing `<ref>`, comment or `<small>` note: an approximate
-date (`um 1914`, `ca. 1990`) and a valid numeric date (`13.01.2017`).
+the rules can read a date from is reported as `date_unparseable`, since
+every date-based rule silently skips it (e.g. `update=Karriereende`,
+`19. August` without a year, or a placeholder such as `?`, `unbekannt`,
+`–` or `k. A.`). This is worded cautiously, since the value may just be
+in a format the tool doesn't know yet. A value that starts with a date
+that doesn't exist (`31. Februar 1995`, `31.02.2017`, `2020-13-45
+(Halle)`) is reported as `date_impossible` instead, even if a later date
+in it can be read (`31.02.2017 (Stand 1. Mai 2017)`); for
+`nationalkader`, only its leading date counts. Some forms are fine on
+purpose and not reported, even with a trailing `<ref>`, comment or
+`<small>` note: an approximate date (`um 1914`, `ca.1990`, `Sommer
+2012`, `nach 2010`, `vor 2010`), a decade (`1990er`), and a valid
+numeric date (`13.01.2017`, optionally followed by one bracketed note
+like `(Stand)`, but not by a second date or a placeholder).
 
 The former `missing_birthplace` rule was removed in v0.4: missing data
 isn't a consistency error. `--disable-rule missing_birthplace` or a
@@ -900,14 +905,16 @@ documented there keeps working.
 * Date recognition covers ISO dates (`YYYY-MM-DD`), German free-text dates
   including Austrian spellings (`12. März 1995`, `23. Jänner 1915`), month
   and year without a day (`Juni 2021`, `Ende Februar 2025`, read as the
-  whole month), and plain years, also as wikilinks (`[[12. März]]
-  [[1995]]`). A month and year only counts at the start of the value, like
-  a plain year. Numeric dates (`13.01.2017`), approximate dates (`um
-  1914`), abbreviated month names (`Jan. 2015`) and more exotic
+  whole month), and plain years, also narrowed down (`Ende 2019`, read as
+  the whole year) or as wikilinks (`[[12. März]] [[1995]]`). A month and
+  year, a plain year and an ISO date with trailing text (`2020-05-12
+  (Halle)`) only count at the start of the value. Numeric dates
+  (`13.01.2017`), approximate dates (`um 1914`, `Sommer 2012`, `nach
+  2010`), decades (`1990er`), abbreviated month names (`Jan. 2015`) and more exotic
   `{{DATUM|...}}` calls are not recognized -- in that case the affected
   rules are skipped for that article (no false positive, but also no
-  check performed). Valid numeric and approximate dates are not reported
-  as `date_unparseable` either, since they are fine on purpose; other
+  check performed). Valid numeric dates, approximate dates and decades
+  are not reported as `date_unparseable` either, since they are fine on purpose; other
   unrecognized values, placeholders like `?` included, are. Dates that
   don't exist in the calendar, such as `2020-13-45`, `31. Februar 1995`,
   `29. Februar 2023` or `31.02.2017`, are not read as a (bogus) date but
@@ -1025,7 +1032,10 @@ without any new finding from the other rules. Of the remaining 13, 7 are
 reported (`?` four times, `update=Karriereende` twice, `update=19.
 August` without a year). Not reported: `um 1914` (1) and valid numeric
 dates like `13.01.2017` (5, all in `update`). No impossible calendar date occurred
-in the sample, so `date_impossible` is covered by the tests only.
+in the sample, so `date_impossible` is covered by the tests only. The
+follow-up review fixes (narrowed-down years, more approximate forms,
+stricter numeric dates, leading ISO dates with trailing text) changed
+neither a parsed date nor a finding in the same sample.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

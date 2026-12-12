@@ -16,6 +16,7 @@ from parse import (
     extract_medal_years,
     extract_template_names,
     is_impossible_date,
+    is_impossible_leading_date,
     latest_career_end_year,
     medal_counts_by_category,
     medal_totals_by_category,
@@ -439,20 +440,31 @@ def _is_deliberately_undated(value: str) -> bool:
     return approximate is not None and parse_date(approximate["date"]) is not None
 
 
+def _is_impossible_date(field_name: str, value: str) -> bool:
+    """is_impossible_date, but for nationalkader only on its leading date,
+    the part _is_readable_date looks at."""
+    if field_name == "nationalkader":
+        return is_impossible_leading_date(value)
+    return is_impossible_date(value)
+
+
 def check_date_values(ctx: Context) -> list[Finding]:
     """Flags a non-empty date field that no rule can read a date from:
     high if it's written as a date that doesn't exist in the calendar
     ("31. Februar 1995", "31.02.2017"), otherwise low and worded
     cautiously, since the value may be a placeholder ("?", "unbekannt")
-    or just in a format the tool doesn't know. Either way, every
-    date-based rule silently skips such a field. Forms that are fine on
-    purpose (see _is_deliberately_undated) aren't flagged."""
+    or just in a format the tool doesn't know. Usually every date-based
+    rule silently skips such a field. Forms that are fine on
+    purpose (see _is_deliberately_undated) aren't flagged. An impossible
+    leading date is flagged even if a later date in the value is
+    readable ("31.02.2017 (Stand 1. Mai 2017)"): the value is still
+    wrong where it matters most."""
     findings = []
     for field_name in _DATE_FIELDS:
         value = ctx.get(field_name)
-        if not value or _is_readable_date(field_name, value):
+        if not value:
             continue
-        if is_impossible_date(value):
+        if _is_impossible_date(field_name, value):
             findings.append(
                 Finding(
                     "date_impossible",
@@ -460,10 +472,12 @@ def check_date_values(ctx: Context) -> list[Finding]:
                     f"{field_name}='{value}' is not a date that exists in the "
                     "calendar.",
                     params=[field_name],
-                    note="Date-based rules skip this field until it's corrected.",
+                    note="Check the day and month.",
                 )
             )
-        elif not _is_deliberately_undated(value):
+        elif not (
+            _is_readable_date(field_name, value) or _is_deliberately_undated(value)
+        ):
             findings.append(
                 Finding(
                     "date_unparseable",
