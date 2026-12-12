@@ -679,6 +679,7 @@ flagged:
 | `height_implausible` / `weight_implausible` | high | Implausible height/weight |
 | `nation_code_unknown` | high | Unknown nation code |
 | `nation_code_wrong_case` | high | Nation code in the wrong letter case |
+| `career_end_before_medal` | medium | Career end before the most recent medal year |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |

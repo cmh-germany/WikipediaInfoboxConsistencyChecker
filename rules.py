@@ -83,6 +83,7 @@ RULE_TITLES = {
     "medal_count_mismatch": "Medal count mismatch",
     "medal_before_birth": "Medal year before birth",
     "medal_implausibly_young": "Implausibly young age at first medal",
+    "career_end_before_medal": "Career end before the most recent medal year",
     "caption_without_image": "Image caption given without an image",
     "update_outdated": "Outdated update despite active status",
 }
@@ -855,6 +856,35 @@ def check_medal_year_before_birth(ctx):
     return []
 
 
+def check_career_end_before_medal(ctx: Context) -> list[Finding]:
+    """Flags a career end (karriereende) that lies entirely before the
+    year of the most recent medal. Medal entries only carry a year, so a
+    medal in the career end's own year is never flagged, and a partial
+    career end (e.g. a bare year) is compared by its latest possible
+    date. Medium rather than high: a comeback after a declared
+    retirement is rare but real."""
+    career_end = date_range(parse_date(ctx.get("karriereende")))
+    years = extract_medal_years(ctx.get("medaillen"))
+    if not (career_end and years):
+        return []
+    latest_medal = max(years)
+    if career_end[1].year >= latest_medal:
+        return []
+    return [
+        Finding(
+            "career_end_before_medal",
+            MEDIUM,
+            f"Career end ({ctx.get('karriereende')}) is before the most recent "
+            f"year found in the medals section ({latest_medal}).",
+            params=["karriereende", "medaillen"],
+            note=(
+                "Either the career end or the medal year is likely wrong, "
+                "unless the athlete made a comeback after retiring."
+            ),
+        )
+    ]
+
+
 # ---------------------------------------------------------------------
 # Image
 # ---------------------------------------------------------------------
@@ -938,6 +968,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_medal_year_before_birth: frozenset(
         {"medal_before_birth", "medal_implausibly_young"}
     ),
+    check_career_end_before_medal: frozenset({"career_end_before_medal"}),
     check_caption_without_image: frozenset({"caption_without_image"}),
     check_outdated_update_while_active: frozenset({"update_outdated"}),
 }
