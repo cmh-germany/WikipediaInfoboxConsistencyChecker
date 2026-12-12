@@ -460,3 +460,34 @@ def test_date_range_year_zero_returns_none():
     # year 1) -- still guarded, just via the date() construction
     # itself rather than a hand-picked plausibility window.
     assert parse.date_range(DateParts(0, None, None)) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2004", (date(2004, 1, 1), date(2004, 12, 31))),
+        ("12. August 2017", (date(2017, 8, 12), date(2017, 8, 12))),
+        ("2017-08-12", (date(2017, 8, 12), date(2017, 8, 12))),
+        ("{{DATUM|12|8|2017}}", (date(2017, 8, 12), date(2017, 8, 12))),
+        ("[[2004]]", (date(2004, 1, 1), date(2004, 12, 31))),
+    ],
+)
+def test_single_year_date_range_one_year(value, expected):
+    assert parse.single_year_date_range(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2004/05",
+        "2004/2005",
+        "2004-05",
+        "2004 (Halle), 2006 (Freiluft)",
+        "2004 (Comeback 2008, endgültig 2012)",
+        "1955-1972",
+        "",
+        "unbekannt",
+    ],
+)
+def test_single_year_date_range_ambiguous_or_unparseable_is_none(value):
+    assert parse.single_year_date_range(value) is None
