@@ -364,6 +364,9 @@ _GERMAN_DATE_RE = re.compile(r"(\d{1,2})\.\s*([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4
 _MONTH_YEAR_RE = re.compile(
     r"(?:(?:Anfang|Mitte|Ende)\s+)?([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4})\b", re.IGNORECASE
 )
+# A year narrowed down the same way, without a month ("Ende 2019"); read
+# as the whole year.
+_PART_OF_YEAR_RE = re.compile(r"(?:Anfang|Mitte|Ende)\s+(\d{3,4})\b", re.IGNORECASE)
 # Leading year only -- deliberately not anchored at the end, since
 # fields like nationalkader often trail off with extra context, e.g.
 # "2002 {{SVN}}" (switched national team) or "1955-1972" (start-end
@@ -424,7 +427,7 @@ def _parse_date_unchecked(value: str) -> DateParts | None:
         if german_month := MONTHS.get(month_str.lower()):
             return DateParts(int(year_str), german_month, None)
 
-    m = _YEAR_ONLY_RE.match(text)
+    m = _PART_OF_YEAR_RE.match(text) or _YEAR_ONLY_RE.match(text)
     if m:
         return DateParts(int(m.group(1)), None, None)
 

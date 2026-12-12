@@ -394,11 +394,16 @@ def check_dates_in_future(ctx: Context) -> list[Finding]:
 
 # Every date field, in infobox order, for check_date_values.
 _DATE_FIELDS = ("geburtstag", "sterbedatum", "karriereende", "nationalkader", "update")
-# An approximate date ("um 1914", "ca. 1990"): fine on purpose, though
-# no rule reads a date from it.
+# An approximate date ("um 1914", "ca.1990", "Sommer 2012", "nach 2010")
+# or a decade ("1990er"): fine on purpose, though no rule reads a date
+# from it. "nach"/"vor" only give a bound, so comparing them as that
+# year could report contradictions that aren't there.
 _APPROXIMATE_DATE_RE = re.compile(
-    r"^(?:um|ca\.|circa|etwa)\s+(?P<date>.+)$", re.IGNORECASE
+    r"^(?:(?:um|circa|etwa|nach|vor|Frühjahr|Frühling|Sommer|Herbst|Winter)\s+"
+    r"|ca\.\s*)(?P<date>.+)$",
+    re.IGNORECASE,
 )
+_DECADE_RE = re.compile(r"^\d{3}0er\b")
 
 
 def _is_readable_date(field_name: str, value: str) -> bool:
@@ -421,12 +426,16 @@ def _is_readable_date(field_name: str, value: str) -> bool:
 def _is_deliberately_undated(value: str) -> bool:
     """Whether value is a date no rule reads but that is fine on purpose:
     a valid numeric date ("13.01.2017", which parse_date doesn't support
-    yet) or an approximate date ("um 1914"). Placeholders like "?" or
-    "unbekannt" are not: they're reported. Matched on the visible text,
-    so a trailing <ref> or <small> note doesn't hide the form."""
+    yet), an approximate date ("um 1914") or a decade ("1990er").
+    Placeholders like "?" or "unbekannt" are not: they're reported.
+    Matched on the visible text, so a trailing <ref> or <small> note
+    doesn't hide the form."""
     if numeric_date(value) is not None:
         return True
-    approximate = _APPROXIMATE_DATE_RE.match(plain_date_text(value))
+    text = plain_date_text(value)
+    if _DECADE_RE.match(text):
+        return True
+    approximate = _APPROXIMATE_DATE_RE.match(text)
     return approximate is not None and parse_date(approximate["date"]) is not None
 
 
