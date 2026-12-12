@@ -908,6 +908,10 @@ documented there keeps working.
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look
   like years.
+* `career_end_before_medal` compares `karriereende` with the most recent
+  medal year regardless of the competition, so a medal from a masters/
+  senior/veteran event won after the elite career ended triggers it as
+  well; such findings can be suppressed (see `suppressions.json`).
 * The medal-count cross-check compares individual `medaillen` entries
   against the declared totals in `Medaillenspiegel` per competition (e.g.
   "Olympische Spiele", "Weltmeisterschaften"), matching each side's category

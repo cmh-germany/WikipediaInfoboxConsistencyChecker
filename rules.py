@@ -879,7 +879,8 @@ def check_career_end_before_medal(ctx: Context) -> list[Finding]:
             params=["karriereende", "medaillen"],
             note=(
                 "Either the career end or the medal year is likely wrong, "
-                "unless the athlete made a comeback after retiring."
+                "unless the athlete made a comeback after retiring or the "
+                "medal is from a masters/senior event."
             ),
         )
     ]
