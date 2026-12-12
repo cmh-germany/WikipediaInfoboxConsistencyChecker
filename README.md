@@ -883,12 +883,15 @@ documented there keeps working.
 ## Known Limitations
 
 * Date recognition covers ISO dates (`YYYY-MM-DD`), German free-text dates
-  including Austrian spellings (`12. März 1995`, `23. Jänner 1915`), and
-  plain years. Month-and-year-only free text without a day (e.g. `Mai
-  2015`, common in `karriereende`/`update`) and more exotic `{{DATUM|...}}`
-  calls are not recognized -- in that case the affected rule is silently
-  skipped for that article (no false positive, but also no check
-  performed). The same goes for dates that don't exist in the calendar,
+  including Austrian spellings (`12. März 1995`, `23. Jänner 1915`), month
+  and year without a day (`Juni 2021`, `Ende Februar 2025`, read as the
+  whole month), and plain years, also as wikilinks (`[[12. März]]
+  [[1995]]`). A month and year only counts at the start of the value, like
+  a plain year. Numeric dates (`13.01.2017`), approximate dates (`um
+  1914`), abbreviated month names (`Jan. 2015`) and more exotic
+  `{{DATUM|...}}` calls are not recognized -- in that case the affected
+  rules are silently skipped for that article (no false positive, but
+  also no check performed). The same goes for dates that don't exist in the calendar,
   such as `2020-13-45`, `31. Februar 1995` or `29. Februar 2023`: they
   are treated as unrecognized rather than as a (bogus) date.
 * `nationalkader` is rendered as "seit <value>", so only the date or year

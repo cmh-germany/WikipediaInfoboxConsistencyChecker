@@ -355,6 +355,12 @@ def visible_text(value):
 
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _GERMAN_DATE_RE = re.compile(r"(\d{1,2})\.\s*([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4})")
+# Month and year without a day ("Juni 2021"), optionally narrowed down
+# within the month ("Ende Februar 2025"). Only at the very start, like a
+# leading year, so that e.g. "2004 (Mai 2006 ...)" still reads as 2004.
+_MONTH_YEAR_RE = re.compile(
+    r"(?:(?:Anfang|Mitte|Ende)\s+)?([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4})\b", re.IGNORECASE
+)
 # Leading year only -- deliberately not anchored at the end, since
 # fields like nationalkader often trail off with extra context, e.g.
 # "2002 {{SVN}}" (switched national team) or "1955-1972" (start-end
@@ -379,10 +385,11 @@ def _calendar_date_parts(year: int, month: int, day: int) -> DateParts | None:
 
 def parse_date(value):
     """Tries to extract a DateParts tuple from an infobox date value
-    (free text, ISO date, or a {{DATUM|...}} template call). Returns
-    None if the format isn't recognized or the date doesn't exist in the
-    calendar (e.g. "31. Februar 1995") -- that is not an error, it just
-    means "not evaluable" for date-based rules."""
+    (free text, ISO date, or a {{DATUM|...}} template call), with or
+    without a day ("Juni 2021") or month ("2021"). Returns None if the
+    format isn't recognized or the date doesn't exist in the calendar
+    (e.g. "31. Februar 1995") -- that is not an error, it just means
+    "not evaluable" for date-based rules."""
     if not value:
         return None
 
@@ -412,6 +419,12 @@ def parse_date(value):
         if german_month := MONTHS.get(month_str.lower()):
             return _calendar_date_parts(int(year_str), german_month, int(day_str))
 
+    m = _MONTH_YEAR_RE.match(text)
+    if m:
+        month_str, year_str = m.groups()
+        if german_month := MONTHS.get(month_str.lower()):
+            return DateParts(int(year_str), german_month, None)
+
     m = _YEAR_ONLY_RE.match(text)
     if m:
         return DateParts(int(m.group(1)), None, None)
@@ -435,6 +448,7 @@ def parse_leading_date(value: str) -> DateParts | None:
     for pattern in (
         _DATUM_TEMPLATE_RE,
         _GERMAN_DATE_RE,
+        _MONTH_YEAR_RE,
         _LEADING_ISO_DATE_RE,
         _YEAR_ONLY_RE,
     ):
