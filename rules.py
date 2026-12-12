@@ -15,6 +15,7 @@ from parse import (
     date_range,
     extract_medal_years,
     extract_template_names,
+    file_link_target,
     medal_counts_by_category,
     medal_totals_by_category,
     parse_date,
@@ -84,6 +85,7 @@ RULE_TITLES = {
     "medal_before_birth": "Medal year before birth",
     "medal_implausibly_young": "Implausibly young age at first medal",
     "caption_without_image": "Image caption given without an image",
+    "image_as_wikitext": "Image given as wikitext instead of a filename",
     "update_outdated": "Outdated update despite active status",
 }
 
@@ -877,6 +879,38 @@ def check_caption_without_image(ctx: Context) -> list[Finding]:
     return []
 
 
+def check_image_as_wikitext(ctx: Context) -> list[Finding]:
+    """Style hint for a bild given as ready-made wikitext (a
+    [[Datei:...]] link, a template call, ...) instead of the documented
+    bare filename. Kept low and phrased as a hint, not an error: the
+    infobox renders fine either way, and this is the style most articles
+    actually use. Only "[[" and "{{" count as wikitext, so a filename
+    with unusual characters is never flagged; HTML comments are already
+    stripped by parse.extract_params."""
+    bild = ctx.get("bild")
+    if "[[" not in bild and "{{" not in bild:
+        return []
+    if filename := file_link_target(bild):
+        message = (
+            "Style hint: image (bild) is given as a ready-made file link; the "
+            f"template documentation asks for just the filename ('{filename}')."
+        )
+    else:
+        message = (
+            "Style hint: image (bild) contains wikitext (a link or template "
+            "call); the template documentation asks for just the filename."
+        )
+    return [
+        Finding(
+            "image_as_wikitext",
+            LOW,
+            message,
+            params=["bild"],
+            note="The infobox renders correctly either way; this is not an error.",
+        )
+    ]
+
+
 # ---------------------------------------------------------------------
 # Recency (low priority)
 # ---------------------------------------------------------------------
@@ -939,6 +973,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         {"medal_before_birth", "medal_implausibly_young"}
     ),
     check_caption_without_image: frozenset({"caption_without_image"}),
+    check_image_as_wikitext: frozenset({"image_as_wikitext"}),
     check_outdated_update_while_active: frozenset({"update_outdated"}),
 }
 

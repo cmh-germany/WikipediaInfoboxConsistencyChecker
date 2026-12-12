@@ -686,6 +686,7 @@ flagged:
 | `national_squad_implausibly_young` | low | Implausibly young national squad start |
 | `medal_implausibly_young` | low | Implausibly young age at first medal |
 | `caption_without_image` | low | Image caption given without an image |
+| `image_as_wikitext` | low | Image given as wikitext instead of a filename |
 | `status_code_spelled_out` | low | Status code spelled out instead of abbreviated |
 | `height_not_numeric` / `weight_not_numeric` | low | Height/weight is not a plain number |
 | `nation_nonstandard_format` | low | Nation field in a non-standard format |
@@ -696,6 +697,15 @@ aktiv`, `pausierend`, `unbekannt`, `verstorben`, `zurückgetreten`, in
 any capitalization) exactly like its single-letter code, so e.g.
 `status=verstorben` without a death date is still reported; the spelling
 itself is flagged separately as `status_code_spelled_out`.
+
+`image_as_wikitext` is only a style hint: the template documentation asks
+for a bare filename in `bild` (e.g. `Max Mustermann 2020.jpg`), but about
+two thirds of articles with an image put a ready-made
+`[[Datei:...|260px|...]]` link (or a template call) there instead. The
+infobox renders correctly either way, so this is never an error; if you
+don't want to see it, use `--fail-on medium` or `--disable-rule
+image_as_wikitext`. Only `[[` and `{{` count as wikitext, so a plain
+filename is never flagged, however unusual its characters.
 
 The former `missing_birthplace` rule was removed in v0.4: missing data
 isn't a consistency error. `--disable-rule missing_birthplace` or a
