@@ -920,10 +920,13 @@ documented there keeps working.
   or link targets), to avoid picking up unrelated numbers that merely look
   like years. Only the first year of each entry counts, after dropping
   `<ref>` footnotes and comments, so e.g. a citation's access date is
-  never read as a later medal. An entry's year is its first number with
-  at least three digits, wherever it stands (`2008 Peking` and the more
-  common `Peking 2008` alike); shorter numbers, like the count in
-  `12-mal: 1977, 1978, ...`, are skipped. If that number isn't a year
+  never read as a later medal. An entry's year is its first 4-digit
+  number, wherever it stands (`2008 Peking` and the more common
+  `Peking 2008` alike); only without one does the first number of 3 or
+  5+ digits count (a typo like `205` or `20190`). So shorter numbers,
+  like the count in `12-mal: 1977, 1978, ...`, and a distance before
+  the year, as in `4×100 m Rom 1987`, are skipped, and HTML entities
+  such as `&#160;` or `&nbsp;` are decoded first. If that number isn't a year
   from 1800 to 2099 (e.g. `2105`, `205`, `1799`), it's reported as
   `medal_year_implausible`, and the other medal-year rules ignore that
   entry instead of comparing a likely typo with the birth date or career

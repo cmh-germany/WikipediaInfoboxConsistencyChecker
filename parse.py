@@ -3,6 +3,7 @@ wikitext, and provides a small helper to parse (possibly incomplete)
 date values."""
 
 import calendar
+import html
 import re
 from collections import namedtuple
 from datetime import date
@@ -139,16 +140,30 @@ def _iter_medal_entries(value):
 # not real medals: the first modern Olympics were in 1896.
 MEDAL_YEAR_MIN = 1800
 MEDAL_YEAR_MAX = 2099
-# A number of 3 or more digits; shorter ones are counts or days, as in
-# "12-mal: 1977, 1978, ..." or "1.-3. Juli 2019".
-_MEDAL_YEAR_CANDIDATE_RE = re.compile(r"\d{3,}")
+# A whole run of digits, never part of a longer one ("20190" is one
+# number, not the year 2019 plus a 0).
+_DIGIT_RUN_RE = re.compile(r"[0-9]+")
+
+
+def _medal_year_candidate(text: str) -> str | None:
+    """The number in a medal entry's visible "Jahr Ort" text that stands
+    for its year: the first 4-digit number, plausible or not. Only if
+    there is none, the first number of 3 or 5+ digits (a typo like "205"
+    or "20190"). Shorter numbers are counts or days ("12-mal: 1977, ...",
+    "1.-3. Juli 2019"), and a 3-digit number before a 4-digit one is
+    usually a distance ("4×100 m Rom 1987"), so neither is a year."""
+    runs = _DIGIT_RUN_RE.findall(text)
+    if year := next((run for run in runs if len(run) == 4), None):
+        return year
+    return next((run for run in runs if len(run) >= 3), None)
 
 
 def _medal_year_candidates(value: str) -> list[str]:
-    """The first number of 3 or more digits in the "Jahr Ort" argument of
-    each medal entry, as the raw digit string (an absurdly long digit
-    run can't safely go through int()). Entries without such a number
-    (a place only, free text) are skipped.
+    """The year of each medal entry (see _medal_year_candidate), as the
+    raw digit string (an absurdly long digit run can't safely go through
+    int()). Entries without one (a place only, free text) are skipped.
+    HTML entities are decoded first, so the digits of e.g. "Doha&#160;2019"
+    aren't read as a number "160".
 
     Ignores the discipline/event text and link targets entirely, which
     can otherwise contain unrelated numbers that merely look like years
@@ -161,9 +176,9 @@ def _medal_year_candidates(value: str) -> list[str]:
     ("Leipzig 1986")."""
     candidates: list[str] = []
     for _color, year_place, _discipline in _iter_medal_entries(value):
-        text = _text_without_refs(year_place.value)
-        if match := _MEDAL_YEAR_CANDIDATE_RE.search(text):
-            candidates.append(match.group(0))
+        text = html.unescape(_text_without_refs(year_place.value))
+        if (candidate := _medal_year_candidate(text)) is not None:
+            candidates.append(candidate)
     return candidates
 
 
