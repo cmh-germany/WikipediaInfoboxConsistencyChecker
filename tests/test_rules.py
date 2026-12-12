@@ -381,6 +381,143 @@ def test_career_end_with_active_status_not_also_flagged_as_unknown():
 
 
 # ---------------------------------------------------------------------
+# Date fields no rule can read (issue #39)
+# ---------------------------------------------------------------------
+
+
+DATE_FIELDS = ["geburtstag", "sterbedatum", "karriereende", "nationalkader", "update"]
+
+
+@pytest.mark.parametrize("field_name", DATE_FIELDS)
+def test_date_unparseable_garbled_value_is_flagged(field_name):
+    # Real-world case: the field's own label pasted in as its value.
+    findings = check({field_name: "Karriereende"})
+    finding = finding_by_id(findings, "date_unparseable")
+    assert finding.severity == "low"
+    assert finding.params == [field_name]
+    assert "is not a date, or could not be interpreted as one" in finding.message
+    assert "Karriereende" in finding.message
+    assert "date_impossible" not in finding_ids(findings)
+
+
+def test_date_unparseable_day_and_month_without_year_is_flagged():
+    # Real-world case (Muhammed Anas): the update date lacks its year.
+    assert "date_unparseable" in finding_ids(check({"update": "19. August"}))
+
+
+@pytest.mark.parametrize("field_name", DATE_FIELDS)
+@pytest.mark.parametrize(
+    "value", ["31. Februar 1995", "2020-13-45", "{{DATUM|29|2|2023}}"]
+)
+def test_date_impossible_is_flagged_high(field_name, value):
+    findings = check({field_name: value})
+    finding = finding_by_id(findings, "date_impossible")
+    assert finding.severity == "high"
+    assert finding.params == [field_name]
+    assert value in finding.message
+    assert "date_unparseable" not in finding_ids(findings)
+
+
+@pytest.mark.parametrize("field_name", DATE_FIELDS)
+@pytest.mark.parametrize(
+    "value",
+    ["31.02.2017", "45.13.2017", "29.02.2023", "0.5.2017", "31.02.2017<ref>x</ref>"],
+)
+def test_date_impossible_numeric_date_is_flagged_high(field_name, value):
+    findings = check({field_name: value})
+    assert finding_by_id(findings, "date_impossible").severity == "high"
+    assert "date_unparseable" not in finding_ids(findings)
+
+
+@pytest.mark.parametrize("field_name", DATE_FIELDS)
+@pytest.mark.parametrize(
+    "value", ["?", "??", "unbekannt", "Unbekannt", "-", "–", "—", "k. A.", "k.A."]
+)
+def test_date_unparseable_placeholder_is_flagged(field_name, value):
+    # Maintainer decision on PR #137: placeholders for an unknown date
+    # are reported, not exempted.
+    findings = check({field_name: value})
+    assert finding_by_id(findings, "date_unparseable").severity == "low"
+    assert "date_impossible" not in finding_ids(findings)
+
+
+def test_date_impossible_leading_nationalkader_date_is_flagged():
+    params = {"nationalkader": "31. Februar 1995 (Halle)"}
+    assert "date_impossible" in finding_ids(check(params))
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        # Readable by the rules.
+        ("geburtstag", "29. Februar 2024"),
+        ("sterbedatum", "Ende [[Februar]] [[2025]]"),
+        ("update", "November 2020"),
+        ("karriereende", "Juni 2021"),
+        ("karriereende", "Jänner 2004 <small>(international)</small>"),
+        ("karriereende", "2004/05"),
+        ("karriereende", "2004 (Halle), 2006 (Freiluft)"),
+        ("karriereende", "2004 (Comeback 2008, endgültig 2012)"),
+        ("karriereende", "2008 bzw. 2014"),
+        ("karriereende", "1955–1972"),
+        ("nationalkader", "2002 {{SVN}}"),
+        ("nationalkader", "1999 (ab 1. Januar 2013 für Deutschland)"),
+        # Fine on purpose, though no rule reads a date from it, also with
+        # a trailing ref, comment or note.
+        ("karriereende", "um 1914"),
+        ("geburtstag", "ca. 1890"),
+        ("update", "13.01.2017"),
+        ("update", "4.1.2023"),
+        ("update", "29.02.2024"),
+        ("update", "13.01.2017<ref>x</ref>"),
+        ("update", '13.01.2017<ref name="a" />'),
+        ("update", "13.01.2017 <small>(Stand)</small>"),
+        ("update", "13.01.2017 <!-- Stand -->"),
+        ("karriereende", "um 1914 <small>(laut Quelle)</small>"),
+        ("karriereende", "um 1914<ref>Bericht</ref>"),
+    ],
+)
+def test_date_values_legitimate_forms_no_finding(field_name, value):
+    ids = finding_ids(check({field_name: value}))
+    assert "date_unparseable" not in ids
+    assert "date_impossible" not in ids
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        # Text around "?" or an approximate marker is not on purpose.
+        ("karriereende", "? (vermutlich)"),
+        ("karriereende", "um irgendwann"),
+        # nationalkader is read by its leading date only.
+        ("nationalkader", "seit 2010"),
+    ],
+)
+def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):
+    assert "date_unparseable" in finding_ids(check({field_name: value}))
+
+
+@pytest.mark.parametrize("field_name", DATE_FIELDS)
+def test_date_values_empty_no_finding(field_name):
+    ids = finding_ids(check({field_name: "   "}))
+    assert "date_unparseable" not in ids
+    assert "date_impossible" not in ids
+
+
+def test_date_values_real_articles_no_finding(mihambo_params):
+    ids = finding_ids(check(mihambo_params))
+    assert "date_unparseable" not in ids
+    assert "date_impossible" not in ids
+
+
+def test_update_outdated_reads_month_and_year():
+    # Month and year without a day used to be unreadable, so this rule
+    # skipped it.
+    params = {"status": "a", "update": "Mai 2015"}
+    assert "update_outdated" in finding_ids(check(params))
+
+
+# ---------------------------------------------------------------------
 # nationalkader
 # ---------------------------------------------------------------------
 
@@ -416,6 +553,9 @@ def test_national_squad_plausible_real_mihambo_no_finding(mihambo_params):
         ("2002 {{SVN}}", "2001"),
         ("1955–1972", "1950"),
         ("2013 (1999–2013: Ghana)", "2012"),
+        # Month and year without a day (issue #39), on either side.
+        ("2010", "Mai 2000"),
+        ("Juni 2010", "2008"),
     ],
 )
 def test_career_end_before_national_squad_is_flagged(nationalkader, karriereende):
@@ -451,7 +591,7 @@ def test_career_end_not_before_national_squad_no_finding(nationalkader, karriere
     [
         ("?", "2000"),
         ("seit 2010", "2000"),
-        ("2010", "Mai 2000"),
+        ("2010", "Jan. 2000"),
         ("2010", "unbekannt"),
         ("2010", "2004 bzw. 2008"),
         ("2010", "2004 (Comeback 2008)"),
