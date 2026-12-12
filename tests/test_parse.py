@@ -459,6 +459,9 @@ def test_date_range_of_parsed_month_and_year_spans_the_month():
         "31.02.2017",
         "45.13.2017",
         "31.02.2017 <small>(Stand)</small>",
+        # The leading numeric date counts, not a later readable one.
+        "31.02.2017 (Stand 1. Mai 2017)",
+        "31.02.2017 ? unbekannt",
     ],
 )
 def test_is_impossible_date_true_for_nonexistent_full_date(value):
@@ -499,9 +502,57 @@ def test_numeric_date_reads_leading_numeric_date(value, expected):
     assert parse.parse_date(value) is None
 
 
-@pytest.mark.parametrize("value", ["", "2017", "Stand: 13.01.2017", "13.01.20171"])
-def test_numeric_date_none_without_leading_numeric_date(value):
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "2017",
+        "Stand: 13.01.2017",
+        "13.01.20171",
+        # More than one plain date (review of #137).
+        "13.01.2017 ? unbekannt",
+        "1.1.1990 oder 2.2.1991",
+        "13.01.2017 (Stand 2018)",
+        "13.01.2017 (unbekannt)",
+        "13.01.2017 (k. A.)",
+        "13.01.2017 Stand",
+        "13.01.2017 (Stand) (Halle)",
+    ],
+)
+def test_numeric_date_none_without_plain_numeric_date(value):
     assert parse.numeric_date(value) is None
+
+
+@pytest.mark.parametrize("value", ["13.01.2017 [Stand]", "13.01.2017 ()"])
+def test_numeric_date_allows_one_bracketed_note(value):
+    assert parse.numeric_date(value) == DateParts(2017, 1, 13)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "31. Februar 1995 (Halle)",
+        "2020-13-45 (Halle)",
+        "31.02.2017 (Halle)",
+        "{{DATUM|31|2|1995}} bis 2010",
+    ],
+)
+def test_is_impossible_leading_date_true_for_impossible_leading_date(value):
+    assert parse.is_impossible_leading_date(value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "?",
+        "2010",
+        "seit 2010 (ab 31. Februar 2013 für GER)",
+        "1999 (ab 31. Februar 2013 für Deutschland)",
+    ],
+)
+def test_is_impossible_leading_date_ignores_later_dates(value):
+    assert not parse.is_impossible_leading_date(value)
 
 
 @pytest.mark.parametrize(
@@ -514,6 +565,47 @@ def test_numeric_date_none_without_leading_numeric_date(value):
 )
 def test_plain_date_text_drops_refs_comments_links_and_tags(value, expected):
     assert parse.plain_date_text(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("Ende 2019", DateParts(2019, None, None)),
+        ("Anfang 2010", DateParts(2010, None, None)),
+        ("mitte 2015 (Halle)", DateParts(2015, None, None)),
+    ],
+)
+def test_parse_date_narrowed_down_year(value, expected):
+    assert parse.parse_date(value) == expected
+    assert parse.parse_leading_date(value) == expected
+
+
+@pytest.mark.parametrize("value", ["Ende", "Ende 20199", "Sommer 2012", "nach 2010"])
+def test_parse_date_other_year_prefixes_return_none(value):
+    assert parse.parse_date(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2020-05-12 (Halle)", DateParts(2020, 5, 12)),
+        ("2020-05-12<ref>x</ref>", DateParts(2020, 5, 12)),
+        ("2020-05-12", DateParts(2020, 5, 12)),
+    ],
+)
+def test_parse_date_iso_date_with_trailing_text(value, expected):
+    assert parse.parse_date(value) == expected
+
+
+@pytest.mark.parametrize("value", ["2020-13-45 (Halle)", "2020-13-45<ref>x</ref>"])
+def test_parse_date_impossible_iso_date_with_trailing_text(value):
+    # Used to fall through to the leading year 2020 (review of #137).
+    assert parse.parse_date(value) is None
+    assert parse.is_impossible_date(value)
+
+
+def test_parse_date_iso_like_range_is_not_an_iso_date():
+    assert parse.parse_date("2020-05-12-13") == DateParts(2020, None, None)
 
 
 def test_parse_date_unrecognized_free_text_returns_none():

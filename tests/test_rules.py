@@ -475,6 +475,23 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         ("update", "13.01.2017 <!-- Stand -->"),
         ("karriereende", "um 1914 <small>(laut Quelle)</small>"),
         ("karriereende", "um 1914<ref>Bericht</ref>"),
+        # Review of #137: narrowed-down years are read, more approximate
+        # forms and decades are fine on purpose.
+        ("karriereende", "Ende 2019"),
+        ("karriereende", "Anfang 2010"),
+        ("karriereende", "Mitte 2015"),
+        ("nationalkader", "Ende 2010"),
+        ("karriereende", "ca.1990"),
+        ("karriereende", "Sommer 2012"),
+        ("karriereende", "Frühjahr 2012"),
+        ("karriereende", "Herbst 2012 <small>(Halle)</small>"),
+        ("karriereende", "Winter 2011/12"),
+        ("karriereende", "nach 2010"),
+        ("karriereende", "vor 2010"),
+        ("karriereende", "1990er"),
+        ("geburtstag", "1890er Jahre"),
+        ("update", "13.01.2017 (Stand)"),
+        ("geburtstag", "2020-05-12 (Halle)"),
     ],
 )
 def test_date_values_legitimate_forms_no_finding(field_name, value):
@@ -489,12 +506,42 @@ def test_date_values_legitimate_forms_no_finding(field_name, value):
         # Text around "?" or an approximate marker is not on purpose.
         ("karriereende", "? (vermutlich)"),
         ("karriereende", "um irgendwann"),
+        ("karriereende", "Sommer"),
+        ("karriereende", "1995er"),
         # nationalkader is read by its leading date only.
         ("nationalkader", "seit 2010"),
+        # Review of #137: a numeric date with more than a note after it.
+        ("update", "13.01.2017 ? unbekannt"),
+        ("update", "1.1.1990 oder 2.2.1991"),
+        # Review of #137: a later impossible date in nationalkader is
+        # trailing context, so it's low, not high.
+        ("nationalkader", "seit 2010 (ab 31. Februar 2013 für GER)"),
     ],
 )
 def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):
-    assert "date_unparseable" in finding_ids(check({field_name: value}))
+    ids = finding_ids(check({field_name: value}))
+    assert "date_unparseable" in ids
+    assert "date_impossible" not in ids
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        # Review of #137: the leading numeric date counts, even though
+        # parse_date reads the later one.
+        ("update", "31.02.2017 (Stand 1. Mai 2017)"),
+        ("geburtstag", "31.02.2017 (Stand 1. Mai 2017)"),
+        ("nationalkader", "31.02.2017 (Halle)"),
+        # Review of #137: an ISO date with trailing text.
+        ("update", "2020-13-45<ref>x</ref>"),
+        ("karriereende", "2020-13-45 (Halle)"),
+        ("nationalkader", "2020-13-45 (Halle)"),
+    ],
+)
+def test_date_impossible_leading_date_with_trailing_text_is_flagged(field_name, value):
+    ids = finding_ids(check({field_name: value}))
+    assert "date_impossible" in ids
+    assert "date_unparseable" not in ids
 
 
 @pytest.mark.parametrize("field_name", DATE_FIELDS)
