@@ -926,6 +926,13 @@ def test_implausible_huge_medal_year_is_shortened_in_message():
         "1.&#8211;3. Juli 2019",
         "4×100 m Rom 1987",
         "400-m-Hürden Rom 1987",
+        "1500 m Rom 2019",
+        "3000 m Hindernis Rom 2019",
+        "4×400 m Staffel",
+        "10.000 m Rom",
+        '<span style="color:#808080">Doha</span> 2019',
+        '<span style="width:100px">Rom</span>',
+        "Rom {{0|00}}",
     ],
 )
 def test_plausible_or_missing_medal_year_not_flagged(year_place):
@@ -933,6 +940,18 @@ def test_plausible_or_missing_medal_year_not_flagged(year_place):
         "medaillen": f"{{{{Medaillen Sommersport|Gold|{year_place}|100 m}}}}",
     }
     assert "medal_year_implausible" not in finding_ids(check(params))
+
+
+def test_medal_year_rules_ignore_distance_that_looks_like_a_year():
+    # "2000 m Hindernis" used to be read as the medal year 2000, which
+    # made karriereende=2010 look fine although the medal is from 2019.
+    params = {
+        "karriereende": "2010",
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2000 m Hindernis Rom 2019|2000 m Hindernis}}"
+        ),
+    }
+    assert finding_ids(check(params)) == {"career_end_before_medal"}
 
 
 def test_medal_year_rules_ignore_implausible_year():

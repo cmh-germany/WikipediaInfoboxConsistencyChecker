@@ -231,6 +231,12 @@ def test_plausible_medal_year_is_extracted_not_reported(year_place):
         "",
         "12-mal",  # a count, not a year
         "<ref>abgerufen 2105</ref>",  # only digits are in a ref
+        "4×400 m Staffel",  # distances only
+        "10.000 m Rom",
+        "10 000 m Rom",
+        '<span style="width:100px">Rom</span>',  # digits only in markup
+        "Rom {{0|00}}",
+        "Rom&#160;",
     ],
 )
 def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
@@ -248,6 +254,18 @@ def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
         "1.&#8211;3. Juli 2019",
         "4×100 m Rom 2019",  # a distance before the year
         "400-m-Hürden Rom 2019",
+        "1500 m Rom 2019",  # a 4-digit distance
+        "3000 m Hindernis Rom 2019",
+        "2000 m Hindernis Rom 2019",  # a distance that looks like a year
+        "5000-m-Lauf Rom 2019",
+        "10 km Rom 2019",
+        "800 Meter Rom 2019",
+        "10.000 m Rom 2019",  # thousands grouping
+        '<span style="color:#808080">Doha</span> 2019',  # tag attributes
+        "Rom {{0|00}}2019",  # invisible padding template
+        "{{CAN|Olympische Sommerspiele 2019|2=2019 Montreal}}",
+        "[[Leichtathletik-Weltmeisterschaften 2019|Doha 2019]]",
+        "Rom 2105 2019",  # the first *plausible* year counts
     ],
 )
 def test_medal_year_not_confused_by_entities_or_distances(year_place):
@@ -262,8 +280,10 @@ def test_medal_year_not_confused_by_entities_or_distances(year_place):
         ("Rom 2105", "2105"),
         ("Rom 205", "205"),
         ("20190", "20190"),  # not split into 2019 + 0
-        ("400 m Rom 2105", "2105"),  # an implausible 4-digit year still wins
+        ("400 m Rom 2105", "2105"),  # the distance is never a candidate
         ("Doha&#160;205", "205"),
+        ("3000 m Hindernis Rom 2105", "2105"),
+        ('<span style="color:#808080">Rom</span> 2105', "2105"),
     ],
 )
 def test_implausible_medal_year_candidate(year_place, expected):
