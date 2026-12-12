@@ -456,6 +456,9 @@ def test_date_range_of_parsed_month_and_year_spans_the_month():
         "2020-13-45",
         "{{DATUM|31|2|1995}}",
         "29. Februar 2023 (Halle)",
+        "31.02.2017",
+        "45.13.2017",
+        "31.02.2017 <small>(Stand)</small>",
     ],
 )
 def test_is_impossible_date_true_for_nonexistent_full_date(value):
@@ -464,10 +467,53 @@ def test_is_impossible_date_true_for_nonexistent_full_date(value):
 
 @pytest.mark.parametrize(
     "value",
-    ["", "29. Februar 2024", "Juni 2021", "2021", "Karriereende", "31. Foo 1995"],
+    [
+        "",
+        "29. Februar 2024",
+        "Juni 2021",
+        "2021",
+        "Karriereende",
+        "31. Foo 1995",
+        "13.01.2017",
+        "29.02.2024",
+    ],
 )
 def test_is_impossible_date_false_otherwise(value):
     assert not parse.is_impossible_date(value)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("13.01.2017", DateParts(2017, 1, 13)),
+        ("4. 1. 2023", DateParts(2023, 1, 4)),
+        ("13.01.2017<ref>x</ref>", DateParts(2017, 1, 13)),
+        ("13.01.2017 <small>(Stand)</small>", DateParts(2017, 1, 13)),
+        # As written, without the calendar check.
+        ("31.02.2017", DateParts(2017, 2, 31)),
+    ],
+)
+def test_numeric_date_reads_leading_numeric_date(value, expected):
+    assert parse.numeric_date(value) == expected
+    # parse_date deliberately doesn't read numeric dates (yet).
+    assert parse.parse_date(value) is None
+
+
+@pytest.mark.parametrize("value", ["", "2017", "Stand: 13.01.2017", "13.01.20171"])
+def test_numeric_date_none_without_leading_numeric_date(value):
+    assert parse.numeric_date(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("13.01.2017 <small>(Stand)</small>", "13.01.2017 (Stand)"),
+        ("um 1914<ref>Bericht</ref>", "um 1914"),
+        ("[[Juni]] [[2021]] <!-- x -->", "Juni 2021"),
+    ],
+)
+def test_plain_date_text_drops_refs_comments_links_and_tags(value, expected):
+    assert parse.plain_date_text(value) == expected
 
 
 def test_parse_date_unrecognized_free_text_returns_none():

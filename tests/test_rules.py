@@ -395,7 +395,7 @@ def test_date_unparseable_garbled_value_is_flagged(field_name):
     finding = finding_by_id(findings, "date_unparseable")
     assert finding.severity == "low"
     assert finding.params == [field_name]
-    assert "could not be interpreted as a date" in finding.message
+    assert "is not a date, or could not be interpreted as one" in finding.message
     assert "Karriereende" in finding.message
     assert "date_impossible" not in finding_ids(findings)
 
@@ -416,6 +416,29 @@ def test_date_impossible_is_flagged_high(field_name, value):
     assert finding.params == [field_name]
     assert value in finding.message
     assert "date_unparseable" not in finding_ids(findings)
+
+
+@pytest.mark.parametrize("field_name", DATE_FIELDS)
+@pytest.mark.parametrize(
+    "value",
+    ["31.02.2017", "45.13.2017", "29.02.2023", "0.5.2017", "31.02.2017<ref>x</ref>"],
+)
+def test_date_impossible_numeric_date_is_flagged_high(field_name, value):
+    findings = check({field_name: value})
+    assert finding_by_id(findings, "date_impossible").severity == "high"
+    assert "date_unparseable" not in finding_ids(findings)
+
+
+@pytest.mark.parametrize("field_name", DATE_FIELDS)
+@pytest.mark.parametrize(
+    "value", ["?", "??", "unbekannt", "Unbekannt", "-", "–", "—", "k. A.", "k.A."]
+)
+def test_date_unparseable_placeholder_is_flagged(field_name, value):
+    # Maintainer decision on PR #137: placeholders for an unknown date
+    # are reported, not exempted.
+    findings = check({field_name: value})
+    assert finding_by_id(findings, "date_unparseable").severity == "low"
+    assert "date_impossible" not in finding_ids(findings)
 
 
 def test_date_impossible_leading_nationalkader_date_is_flagged():
@@ -439,13 +462,19 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         ("karriereende", "1955–1972"),
         ("nationalkader", "2002 {{SVN}}"),
         ("nationalkader", "1999 (ab 1. Januar 2013 für Deutschland)"),
-        # Fine on purpose, though no rule reads a date from it.
-        ("karriereende", "?"),
-        ("nationalkader", "?"),
+        # Fine on purpose, though no rule reads a date from it, also with
+        # a trailing ref, comment or note.
         ("karriereende", "um 1914"),
         ("geburtstag", "ca. 1890"),
         ("update", "13.01.2017"),
         ("update", "4.1.2023"),
+        ("update", "29.02.2024"),
+        ("update", "13.01.2017<ref>x</ref>"),
+        ("update", '13.01.2017<ref name="a" />'),
+        ("update", "13.01.2017 <small>(Stand)</small>"),
+        ("update", "13.01.2017 <!-- Stand -->"),
+        ("karriereende", "um 1914 <small>(laut Quelle)</small>"),
+        ("karriereende", "um 1914<ref>Bericht</ref>"),
     ],
 )
 def test_date_values_legitimate_forms_no_finding(field_name, value):
