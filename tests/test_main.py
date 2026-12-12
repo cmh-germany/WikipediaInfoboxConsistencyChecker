@@ -708,18 +708,19 @@ def test_scan_without_output_still_defaults_to_report_html(monkeypatch):
 
 
 def test_run_check_local_wikitext_file(monkeypatch, capsys):
-    # Real fixture, but nation='{{JAM}}' would otherwise trigger a real
-    # network call to check "Vorlage:JAM" -- mock it out.
+    # Real fixture, but its nation code would otherwise trigger a real
+    # network call to check the flag template -- mock it out. Owens, not
+    # Bolt: Bolt's [[Datei:...]] bild gets an image_as_wikitext hint.
     monkeypatch.setattr(
         main.fetch, "templates_exist", lambda session, titles: {t: True for t in titles}
     )
-    path = os.path.join(FIXTURES_DIR, "usain_bolt.wikitext")
+    path = os.path.join(FIXTURES_DIR, "jesse_owens.wikitext")
 
     result = main.run_check(path)
 
     assert result == 0
     out = capsys.readouterr().out
-    assert "usain_bolt.wikitext" in out
+    assert "jesse_owens.wikitext" in out
     assert "No findings." in out
 
 

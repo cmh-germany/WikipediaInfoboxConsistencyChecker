@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 import rules
+from parse import parse_infobox_params
 from rules import Finding, FindingFilter, count_by_severity, run_all_checks
 
 TODAY = date(2026, 8, 1)
@@ -46,7 +47,6 @@ def check(params, **kwargs):
 @pytest.mark.parametrize(
     "fixture_name",
     [
-        "bolt_params",
         "owens_params",
         "mihambo_params",
         "drechsler_params",
@@ -56,6 +56,12 @@ def test_real_clean_articles_produce_no_findings(fixture_name, request):
     params = request.getfixturevalue(fixture_name)
     findings = check(params)
     assert findings == []
+
+
+def test_real_bolt_only_gets_the_image_style_hint(bolt_params):
+    # Bolt is otherwise clean, but his bild is a ready-made [[Datei:...]]
+    # link, which image_as_wikitext reports as a low style hint.
+    assert finding_ids(check(bolt_params)) == {"image_as_wikitext"}
 
 
 # ---------------------------------------------------------------------
@@ -825,6 +831,64 @@ def test_caption_with_image_real_bolt_no_finding(bolt_params):
     assert "caption_without_image" not in finding_ids(check(bolt_params))
 
 
+def test_image_as_wikitext_real_bolt_is_style_hint(bolt_params):
+    # Bolt's bild is a full [[Datei:...|260px|...]] link, the majority
+    # style in the #30 sample: a low hint naming the filename to keep.
+    findings = check(bolt_params)
+    finding = finding_by_id(findings, "image_as_wikitext")
+    assert finding.severity == "low"
+    assert finding.params == ["bild"]
+    assert finding.message.startswith("Style hint:")
+    assert "'Usain Bolt smiling Berlin 2009.JPG'" in finding.message
+    assert "not an error" in finding.note
+
+
+@pytest.mark.parametrize(
+    "bild",
+    [
+        "[[File:Jesse Owens 1936.jpg|200px]]",
+        "[[Bild:Jesse Owens 1936.jpg]]",
+        "[[image:Jesse Owens 1936.jpg|mini]]",
+    ],
+)
+def test_image_as_wikitext_names_filename_for_any_file_namespace(bild):
+    finding = finding_by_id(check({"bild": bild}), "image_as_wikitext")
+    assert "'Jesse Owens 1936.jpg'" in finding.message
+
+
+@pytest.mark.parametrize("bild", ["{{Bild|Jesse Owens 1936.jpg}}", "[[Jesse Owens]]"])
+def test_image_as_wikitext_other_wikitext_is_flagged_without_filename(bild):
+    # A template call or non-file link is still wikitext, but there's no
+    # filename the message could reliably name.
+    finding = finding_by_id(check({"bild": bild}), "image_as_wikitext")
+    assert finding.severity == "low"
+    assert "'" not in finding.message
+
+
+@pytest.mark.parametrize(
+    "bild",
+    [
+        "Jesse Owens 1936.jpg",
+        "Heike Drechsler (2) (cropped).JPG",
+        "2022-08-18 European Championships 2022 – Women's Long Jump by Sandro "
+        "Halank–132.jpg",
+        "Odd [name] {with} braces & ümlauts.png",
+        "",
+        "   ",
+    ],
+)
+def test_image_as_wikitext_bare_or_empty_filename_not_flagged(bild):
+    assert "image_as_wikitext" not in finding_ids(check({"bild": bild}))
+
+
+def test_image_as_wikitext_html_comment_alone_not_flagged():
+    # extract_params strips comments before any rule sees the value.
+    params = parse_infobox_params(
+        "{{Infobox Leichtathlet\n| bild = Jesse Owens 1936.jpg <!-- [[Datei:x]] -->\n}}"
+    )
+    assert "image_as_wikitext" not in finding_ids(check(params))
+
+
 # ---------------------------------------------------------------------
 # update
 # ---------------------------------------------------------------------
@@ -977,8 +1041,14 @@ def test_finding_filter_combines_disabled_rules_and_fail_on():
 def test_finding_filter_on_real_findings(bolt_params):
     # update_outdated (low) is the only finding once Bolt is marked as
     # active without a career end (his last update is from 2018); hiding
-    # low findings or disabling the rule must both suppress it.
-    params = {**bolt_params, "status": "a", "karriereende": ""}
+    # low findings or disabling the rule must both suppress it. bild is
+    # reduced to its bare filename to keep image_as_wikitext out of it.
+    params = {
+        **bolt_params,
+        "status": "a",
+        "karriereende": "",
+        "bild": "Usain Bolt smiling Berlin 2009.JPG",
+    }
     findings = check(params)
     assert finding_ids(findings) == {"update_outdated"}
     assert FindingFilter(fail_on="medium").apply(findings) == []

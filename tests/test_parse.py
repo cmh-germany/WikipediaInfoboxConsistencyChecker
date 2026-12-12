@@ -111,6 +111,39 @@ def test_extract_template_names_empty_value():
 
 
 # ---------------------------------------------------------------------
+# file_link_target
+# ---------------------------------------------------------------------
+
+
+def test_file_link_target_real_bolt(bolt_params):
+    assert (
+        parse.file_link_target(bolt_params["bild"])
+        == "Usain Bolt smiling Berlin 2009.JPG"
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "[[File:Jesse Owens 1936.jpg]]",
+        "[[bild: Jesse Owens 1936.jpg |200px]]",
+        "[[Image:Jesse Owens 1936.jpg|mini|Owens]]",
+        "{{Bildbreite}} [[Datei:Jesse Owens 1936.jpg|260px]]",
+    ],
+)
+def test_file_link_target_any_file_namespace(value):
+    assert parse.file_link_target(value) == "Jesse Owens 1936.jpg"
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["Jesse Owens 1936.jpg", "", "[[Jesse Owens]]", "[[Datei:]]", "{{Foto|x.jpg}}"],
+)
+def test_file_link_target_none_without_file_link(value):
+    assert parse.file_link_target(value) is None
+
+
+# ---------------------------------------------------------------------
 # medal parsing: extract_medal_years, medal_counts/totals_by_category,
 # normalize_competition_name
 # ---------------------------------------------------------------------
