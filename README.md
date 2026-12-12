@@ -920,14 +920,17 @@ documented there keeps working.
   or link targets), to avoid picking up unrelated numbers that merely look
   like years. Only the first year of each entry counts, after dropping
   `<ref>` footnotes and comments, so e.g. a citation's access date is
-  never read as a later medal. An entry's year is its first 4-digit
-  number, wherever it stands (`2008 Peking` and the more common
-  `Peking 2008` alike); only without one does the first number of 3 or
-  5+ digits count (a typo like `205` or `20190`). So shorter numbers,
-  like the count in `12-mal: 1977, 1978, ...`, and a distance before
-  the year, as in `4×100 m Rom 1987`, are skipped, and HTML entities
-  such as `&#160;` or `&nbsp;` are decoded first. If that number isn't a year
-  from 1800 to 2099 (e.g. `2105`, `205`, `1799`), it's reported as
+  never read as a later medal. An entry's year is its first number
+  from 1800 to 2099, wherever it stands (`2008 Peking` and the more
+  common `Peking 2008` alike). Distances (`3000 m Hindernis`,
+  `4×400 m`, `400-m-Hürden`), numbers grouped in thousands (`10.000`),
+  and digits that are only markup (tag attributes like
+  `style="color:#808080"`, HTML entities like `&#160;`, the `{{0}}`
+  spacer template) are never read as a year. Only if an entry has no
+  such year does its first remaining number of 3 or more digits count,
+  as an implausible year (a typo like `2105`, `205` or `20190`);
+  shorter numbers, like the count in `12-mal: 1977, 1978, ...`, never
+  do. Such an implausible year (e.g. `2105`, `205`, `1799`) is reported as
   `medal_year_implausible`, and the other medal-year rules ignore that
   entry instead of comparing a likely typo with the birth date or career
   end. An entry without such a number (a place only, free text) is
