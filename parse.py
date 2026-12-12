@@ -147,10 +147,39 @@ _NUMBER_RE = re.compile(
     r"|(?P<run>[0-9]+))(?![0-9])"
 )
 # A unit right after a number makes it a distance ("1500 m",
-# "400-m-Hürden", "10 km", "100 mH", "880 yd") or an image size
-# ("100px"), not a year.
-_UNIT_RE = re.compile(r"\s?-?\s?(?:m|mH|km|Kilometer|Meter|yd|Meilen?|px)\b")
+# "400-m-Hürden", "2000 Metern", "100 mH", "880 yd", "1500 Metres") or
+# an image size ("100px"), not a year.
+_UNIT_RE = re.compile(
+    r"\s?-?\s?(?:m|mH|km|Kilometer[ns]?|Meter[ns]?|Metres?|Miles?|Meilen?"
+    r"|Yards?|yd|px)\b"
+)
 _FILE_LINK_PREFIXES = ("datei:", "file:", "bild:", "image:")
+# Templates whose text is a footnote or citation, not part of what the
+# entry shows inline (lowercased, see _normalize_template_name), plus
+# the {{0}} spacer, which only pads with invisible zeros.
+_HIDDEN_TEMPLATES = frozenset(
+    {
+        "0",
+        "#tag:ref",
+        "efn",
+        "anm.",
+        "fn",
+        "fnz",
+        "ref",
+        "webarchiv",
+        "internetquelle",
+        "literatur",
+        "cite web",
+        "cite news",
+        "cite book",
+        "cite journal",
+    }
+)
+
+
+def _is_hidden_template(name: Any) -> bool:
+    # "{{#tag: ref|...}}" is the same as "{{#tag:ref|...}}".
+    return re.sub(r":\s+", ":", _normalize_template_name(name)) in _HIDDEN_TEMPLATES
 
 
 def _plain_text(code: Any) -> str:
@@ -159,10 +188,11 @@ def _plain_text(code: Any) -> str:
     around their text, so neither tag nor template boundaries glue digits
     together ("2008<br />2012", "Doha 2019{{FN|1}}"). Dropped entirely:
     refs, <sup> footnote markers, comments, tag attributes
-    ('<span style="color:#808080">'), link targets, image links ("100px")
-    and the {{0}} spacer, which only pads with invisible zeros. Templates
-    otherwise keep their arguments' text, since some entries wrap the
-    year in one ("{{CAN|...|2=1976 Montreal}}")."""
+    ('<span style="color:#808080">'), link targets, image links ("100px"),
+    footnote/citation templates ("{{#tag:ref|... abgerufen 2015}}") and
+    the {{0}} spacer (see _HIDDEN_TEMPLATES). Other templates keep their
+    arguments' text, since some entries wrap the year in one
+    ("{{CAN|...|2=1976 Montreal}}")."""
     parts: list[str] = []
     for node in code.nodes:
         match node:
@@ -181,7 +211,9 @@ def _plain_text(code: Any) -> str:
                 if not title.lower().startswith(_FILE_LINK_PREFIXES):
                     parts.append(_plain_text(node.text or node.title))
             case mwparserfromhell.nodes.Template():
-                if _normalize_template_name(node.name) != "0":
+                if _is_hidden_template(node.name):
+                    parts.append(" ")
+                else:
                     args = " ".join(_plain_text(p.value) for p in node.params)
                     parts.append(f" {args} ")
             case mwparserfromhell.nodes.ExternalLink():

@@ -944,11 +944,14 @@ documented there keeps working.
   never read as a later medal. An entry's year is its first number
   from 1800 to 2099, wherever it stands (`2008 Peking` and the more
   common `Peking 2008` alike). Distances (`3000 m Hindernis`,
-  `4×400 m`, `400-m-Hürden`, `100 mH`, `880 yd`), numbers grouped in
-  thousands (`10.000`, `10&#160;000`), and digits that are only markup
-  (tag attributes like `style="color:#808080"`, HTML entities like
-  `&#160;`, `<sup>` footnote markers, image sizes like `100px`, the
-  `{{0}}` spacer template) are never read as a year; tags such as
+  `4×400 m`, `400-m-Hürden`, `2000 Metern`, `100 mH`, `880 yd`,
+  `1500 Metres`), numbers grouped in thousands (`10.000`,
+  `10&#160;000`), and digits that are only markup or footnotes (tag
+  attributes like `style="color:#808080"`, HTML entities like `&#160;`,
+  `<sup>` footnote markers, footnote/citation templates like
+  `{{#tag:ref|...}}`, `{{FN|...}}` or `{{Internetquelle|...}}`, image
+  sizes like `100px`, the `{{0}}` spacer template) are never read as a
+  year; tags such as
   `<br />` and templates count as separators, so `2008<br />2012` reads
   as 2008. Only if an entry has no such year does its first other
   4-digit number count, as an implausible year (a typo like `2105` or
