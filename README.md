@@ -1004,7 +1004,13 @@ documented there keeps working.
   junior/youth/indoor/university-level results that were never meant to be
   in the summary table. Only competitions confirmed on both sides are
   compared, so a remaining count mismatch is a much stronger signal than
-  before and is kept at high severity.
+  before and is kept at high severity. A declared total is read from the
+  text a reader sees, so a `<ref>`, comment, link or `<small>` around the
+  number doesn't matter; an empty count or a dash (`-`, `–`) counts as 0,
+  as the `Medaillenspiegel` template itself shows an empty count as 0. A
+  total that isn't a whole number (e.g. `viele`, `3 (+1)`) is reported as
+  such ("gold 2 vs. 'viele', which is not a number") instead of as a
+  declared 0.
 * The `disziplin` link check only applies to bare, unlinked values -- most
   articles with more than one discipline already hand-write their own
   wikilinks, which the template doesn't touch. Like Wikipedia, it ignores

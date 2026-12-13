@@ -216,8 +216,8 @@ def _is_hidden_template(name: Any) -> bool:
 
 def _plain_text(code: Any) -> str:
     """Renders parsed wikitext down to the text a reader sees, for
-    picking out a medal year. Tags and templates are replaced by spaces
-    around their text, so neither tag nor template boundaries glue digits
+    picking out a medal year or count. Tags and templates are replaced
+    by spaces around their text, so neither tag nor template boundaries glue digits
     together ("2008<br />2012", "Doha 2019{{FN|1}}"). Dropped entirely:
     refs, <sup> footnote markers, comments, tag attributes
     ('<span style="color:#808080">'), link targets, image links ("100px"),
@@ -463,6 +463,33 @@ def _leading_int(text: str) -> int | None:
         return None
 
 
+# What a 'Medaillenspiegel' count may say instead of "0". The template
+# itself renders an empty count as 0; a dash is the usual hand-written
+# way of saying "none".
+_ZERO_COUNT_DASHES = frozenset({"-", "–", "—"})
+_MAX_SHOWN_TOTAL_LENGTH = 60
+
+
+def _declared_total(value: Any) -> int | str:
+    """Reads one Gold/Silber/Bronze count of a {{Medaillenspiegel}} call.
+
+    The number is read from the text a reader sees (see _plain_text), so
+    a ref, comment, link or <small> around it doesn't matter. Empty and
+    a dash mean 0. Anything else that isn't a whole number ("viele",
+    "3 (+1)", or a digit run too long for int()) is returned as its raw
+    wikitext, shortened, so a caller can say the total isn't a number
+    instead of treating it as 0 (issue #27)."""
+    text = _plain_text(value).strip()
+    if not text or text in _ZERO_COUNT_DASHES:
+        return 0
+    if re.fullmatch(r"\d+", text) and (number := _leading_int(text)) is not None:
+        return number
+    raw = str(value).strip()
+    if len(raw) > _MAX_SHOWN_TOTAL_LENGTH:
+        return raw[:_MAX_SHOWN_TOTAL_LENGTH] + "…"
+    return raw
+
+
 def medal_totals_by_category(value):
     """Groups the declared Gold/Silber/Bronze totals from a
     'Medaillenspiegel' field by competition, using each
@@ -470,7 +497,9 @@ def medal_totals_by_category(value):
     first positional argument as the category label. Returns
     {category_key: {"label": str, "gold": n, "silber": n, "bronze": n}},
     same shape as medal_counts_by_category so the two can be compared
-    key by key."""
+    key by key. A count that isn't a number (see _declared_total) is
+    kept as its raw text (a str) rather than an int, so it never poses
+    as a declared 0."""
     result: dict[str, dict[str, Any]] = {}
     if not value:
         return result
@@ -491,9 +520,15 @@ def medal_totals_by_category(value):
         for color, param in zip(
             ("gold", "silber", "bronze"), positional[1:4], strict=True
         ):
-            n = _leading_int(str(param.value).strip())
-            if n is not None:
-                entry[color] += n
+            total = _declared_total(param.value)
+            # A competition listed twice adds up, unless one of its
+            # counts isn't a number: then the sum isn't either.
+            if isinstance(entry[color], str):
+                continue
+            if isinstance(total, str):
+                entry[color] = total
+            else:
+                entry[color] += total
     return result
 
 

@@ -889,6 +889,16 @@ def check_discipline_link(ctx):
     return []
 
 
+def _medal_count_diff(color: str, actual: int, declared: int | str) -> str:
+    """One color's part of the medal_count_mismatch message. A declared
+    total that isn't a number (parse.medal_totals_by_category keeps it as
+    text) is quoted and called out as such, not reported as a declared 0
+    (issue #27)."""
+    if isinstance(declared, str):
+        return f"{color} {actual} vs. '{declared}', which is not a number"
+    return f"{color} {actual} vs. {declared}"
+
+
 def check_medal_count_mismatch(ctx):
     """Cross-checks the individual medal entries in 'medaillen' against
     the declared totals in 'Medaillenspiegel', competition by
@@ -923,7 +933,7 @@ def check_medal_count_mismatch(ctx):
         actual_entry = actual[key]
         declared_entry = declared[key]
         diffs = [
-            f"{color} {actual_entry[color]} vs. {declared_entry[color]}"
+            _medal_count_diff(color, actual_entry[color], declared_entry[color])
             for color in ("gold", "silber", "bronze")
             if actual_entry[color] != declared_entry[color]
         ]
