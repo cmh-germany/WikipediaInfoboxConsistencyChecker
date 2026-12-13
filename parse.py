@@ -649,10 +649,26 @@ def plain_date_text(value: str) -> str:
 _PLACEHOLDER_WORD_RE = re.compile(
     r"unbekannt|unbek\.|\bk\.\s*A\b|\bn\.\s*b\.", re.IGNORECASE
 )
-# What makes a note a second date: a year (a 3- or 4-digit number) or a
-# day and month ("2.3."). Other numbers are fine ("U20", "10:00 Uhr",
-# "Seite 3").
-_SECOND_DATE_RE = re.compile(r"(?<!\d)\d{3,4}(?!\d)|\d{1,2}\.\s*\d{1,2}\.")
+# What makes a note a second date (see _has_second_date).
+_NOTE_YEAR_RE = re.compile(r"(?<!\d)\d{4}(?!\d)")
+_DAY_AND_MONTH_RE = re.compile(r"\d{1,2}\.\s*\d{1,2}\.")
+
+
+def _has_second_date(note: str) -> bool:
+    """Whether a note after a date names another date: a plausible year
+    (MEDAL_YEAR_MIN-MEDAL_YEAR_MAX, the same window as for medals) that
+    isn't a distance ("1500 m", see _UNIT_RE), or a day and month
+    ("2.3."). Other numbers are fine ("U20", "10:00 Uhr", "800 m",
+    "Seite 123")."""
+    if _DAY_AND_MONTH_RE.search(note):
+        return True
+    return any(
+        MEDAL_YEAR_MIN <= int(m.group(0)) <= MEDAL_YEAR_MAX
+        and not _UNIT_RE.match(note, m.end())
+        for m in _NOTE_YEAR_RE.finditer(note)
+    )
+
+
 # A note that is only a dash ("–", " / -"), the usual "no value" mark.
 _DASH_ONLY_RE = re.compile(r"[\s.,;:/()\[\]]*[-–—]+[\s.,;:/()\[\]]*")
 
@@ -666,7 +682,7 @@ def is_plain_note(text: str) -> bool:
     such a note is still just that date."""
     return (
         "?" not in text
-        and not _SECOND_DATE_RE.search(text)
+        and not _has_second_date(text)
         and not _PLACEHOLDER_WORD_RE.search(text)
         and not _DASH_ONLY_RE.fullmatch(text)
     )
