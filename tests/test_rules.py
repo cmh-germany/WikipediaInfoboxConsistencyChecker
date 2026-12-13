@@ -1027,6 +1027,11 @@ def test_medal_count_mismatch_non_numeric_total_says_not_a_number():
         "2<!-- Stand 2021 -->",
         "<small>2</small>",
         "[[Leichtathletik-Weltmeisterschaften|2]]",
+        "{{formatnum:2}}",
+        # Regression: an annotated matching total isn't a mismatch.
+        "2 (+1)",
+        "2*",
+        "2<small>(+1 Staffel)</small>",
     ],
 )
 def test_medal_count_mismatch_number_in_markup_matches(gold):
@@ -1034,7 +1039,26 @@ def test_medal_count_mismatch_number_in_markup_matches(gold):
     assert _medal_mismatch_messages(spiegel) == []
 
 
-@pytest.mark.parametrize("silber", ["", "-", "–"])
+def test_medal_count_mismatch_annotated_total_mismatch_is_numeric():
+    messages = _medal_mismatch_messages(
+        "{{Medaillenspiegel|Weltmeisterschaften|3 (+1)|0|0}}"
+    )
+    assert len(messages) == 1
+    assert "gold 2 vs. 3," in messages[0]
+    assert "not a number" not in messages[0]
+
+
+@pytest.mark.parametrize(
+    "silber", ["{{?}}", "{{k.A.}}", "<!-- unbekannt -->", "<ref>Quelle</ref>"]
+)
+def test_medal_count_mismatch_invisible_total_is_not_a_number(silber):
+    spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|2|{silber}|0}}}}"
+    messages = _medal_mismatch_messages(spiegel)
+    assert len(messages) == 1
+    assert f"silber 0 vs. '{silber}', which is not a number" in messages[0]
+
+
+@pytest.mark.parametrize("silber", ["", "-", "–", "{{0}}"])
 def test_medal_count_mismatch_empty_or_dash_counts_as_zero(silber):
     spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|2|{silber}|0}}}}"
     assert _medal_mismatch_messages(spiegel) == []

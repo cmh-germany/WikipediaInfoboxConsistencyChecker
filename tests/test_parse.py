@@ -558,10 +558,22 @@ def test_medal_totals_by_category_huge_digit_run_does_not_crash():
         ("[[Liste der Weltmeister|3]]", 3),
         ("{{0}}3", 3),
         ("3&nbsp;", 3),
+        ("{{0}}", 0),
+        (" {{0}} ", 0),
+        ("{{formatnum:3}}", 3),
+        ("{{formatnum: 12 }}", 12),
+        # A leading number counts; an annotation after it is ignored.
+        ("3 (+1)", 3),
+        ("3*", 3),
+        ("3<small>(+1 Staffel)</small>", 3),
         ("viele", "viele"),
         ("?", "?"),
-        ("3 (+1)", "3 (+1)"),
-        ("3<small>(+1 Staffel)</small>", "3<small>(+1 Staffel)</small>"),
+        ("(3)", "(3)"),
+        # No visible text, but not empty either: unknown, not 0.
+        ("{{?}}", "{{?}}"),
+        ("{{k.A.}}", "{{k.A.}}"),
+        ("<!-- unbekannt -->", "<!-- unbekannt -->"),
+        ("<ref>Quelle</ref>", "<ref>Quelle</ref>"),
     ],
 )
 def test_medal_totals_by_category_reads_count(raw, expected):
