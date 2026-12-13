@@ -768,6 +768,11 @@ def test_is_impossible_date_on_visible_text(value, expected):
         ("13.01.2017 <small>(Stand)</small>", "13.01.2017 (Stand)"),
         ("um 1914<ref>Bericht</ref>", "um 1914"),
         ("[[Juni]] [[2021]] <!-- x -->", "Juni 2021"),
+        # Nested in other tags or in each other (review round 3 of #140).
+        ("2004 <small><ref>Bericht vom 31. Juni 2005</ref></small>", "2004"),
+        ("2004 <small><!-- 31. Juni 2005 --> (Halle)</small>", "2004 (Halle)"),
+        ("2004 <span><ref>a<ref>b</ref></ref> x</span>", "2004 x"),
+        ('2004<ref name="a">x</ref><ref name="a" />', "2004"),
     ],
 )
 def test_plain_date_text_drops_refs_comments_links_and_tags(value, expected):
@@ -1039,6 +1044,7 @@ def test_single_year_date_range_ambiguous_or_unparseable_is_none(value):
         ("2004<ref>Abgerufen am 2. März 2015.</ref>", 2004),
         ("2004/05<ref>Bericht vom 1. Mai 2010</ref>", 2005),
         ("2004 <!-- 2010? -->", 2004),
+        ("2004 <small><ref>Bericht vom 1. Mai 2010</ref></small>", 2004),
         (
             "2004 (Halle), 2006 (Freiluft)<ref>Interview, 12. Mai 2016</ref>",
             2006,

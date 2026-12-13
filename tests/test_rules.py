@@ -505,6 +505,16 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         ("nationalkader", "13.01.2017 (ab 2018 für GER)"),
         ("nationalkader", "2010 (ab 31. Februar 2013 für GER)"),
         ("nationalkader", "ca. 2010 {{GER}}"),
+        # Review round 3 of #140: spans and parenthesised notes naming
+        # years after an approximate date.
+        ("karriereende", "um 1914–1918"),
+        ("karriereende", "um 1914-1918"),
+        ("karriereende", "um 1914/18"),
+        ("karriereende", "ca. 1990 (laut Quelle 1992)"),
+        ("karriereende", "um 1914–1918 (laut Quelle 1920)"),
+        # Review round 3 of #140: a ref nested in another tag.
+        ("karriereende", "2004 <small><ref>Bericht vom 31. Juni 2005</ref></small>"),
+        ("update", "13.01.2017 <small><!-- 31.02.2017 --></small>"),
     ],
 )
 def test_date_values_legitimate_forms_no_finding(field_name, value):
@@ -537,6 +547,13 @@ def test_date_values_legitimate_forms_no_finding(field_name, value):
         ("karriereende", "nach 2010 ? unbekannt"),
         ("karriereende", "Sommer 2012 oder 2013"),
         ("update", "13.01.2017 (k. A.)"),
+        # Review round 3 of #140: a parenthesised note may name years,
+        # but not hold a placeholder; years outside parentheses are a
+        # second date.
+        ("karriereende", "ca. 1990 (laut Quelle ?)"),
+        ("karriereende", "ca. 1990 (unbekannt)"),
+        ("karriereende", "ca. 1990 1992"),
+        ("karriereende", "um 1914–1918 oder 1920"),
     ],
 )
 def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):
