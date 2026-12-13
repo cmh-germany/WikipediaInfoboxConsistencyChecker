@@ -532,15 +532,62 @@ def test_medal_totals_by_category_huge_digit_run_does_not_crash():
     # (sys.get_int_max_str_digits(), 4300 by default) and raises
     # ValueError instead of converting. Medaillenspiegel counts are
     # regular wikitext, so a hostile or corrupted value like this must
-    # be treated as unparseable (count left at 0), not crash.
+    # be treated as not a number (kept as shortened raw text), not crash.
     value = "{{Medaillenspiegel|Olympische Spiele|" + "9" * 5000 + "|0|0}}"
     totals = parse.medal_totals_by_category(value)
-    assert totals["olympischespiele"] == {
-        "label": "Olympische Spiele",
-        "gold": 0,
-        "silber": 0,
-        "bronze": 0,
-    }
+    entry = totals["olympischespiele"]
+    assert isinstance(entry["gold"], str)
+    assert entry["gold"].startswith("999") and entry["gold"].endswith("…")
+    assert len(entry["gold"]) < 100
+    assert (entry["silber"], entry["bronze"]) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("3", 3),
+        ("0", 0),
+        (" 3 ", 3),
+        ("", 0),
+        ("-", 0),
+        ("–", 0),
+        ("—", 0),
+        ("3<ref>Quelle, abgerufen am 2. März 2015</ref>", 3),
+        ("3<!-- Stand 2019 -->", 3),
+        ("<small>3</small>", 3),
+        ("[[Liste der Weltmeister|3]]", 3),
+        ("{{0}}3", 3),
+        ("3&nbsp;", 3),
+        ("viele", "viele"),
+        ("?", "?"),
+        ("3 (+1)", "3 (+1)"),
+        ("3<small>(+1 Staffel)</small>", "3<small>(+1 Staffel)</small>"),
+    ],
+)
+def test_medal_totals_by_category_reads_count(raw, expected):
+    value = f"{{{{Medaillenspiegel|Weltmeisterschaften|{raw}|0|0}}}}"
+    totals = parse.medal_totals_by_category(value)
+    assert totals["weltmeisterschaften"]["gold"] == expected
+
+
+def test_medal_totals_by_category_non_numeric_is_not_zero():
+    # Regression test for #27: a non-numeric total used to be dropped,
+    # leaving the count at 0 as if the article declared 0.
+    value = "{{Medaillenspiegel|Olympische Spiele|viele|1|0}}"
+    entry = parse.medal_totals_by_category(value)["olympischespiele"]
+    assert entry["gold"] == "viele"
+    assert entry["gold"] != 0
+
+
+def test_medal_totals_by_category_duplicate_category_keeps_non_numeric():
+    value = (
+        "{{Medaillenspiegel|Weltmeisterschaften|2|0|0}}"
+        "{{Medaillenspiegel|WM|viele|1|0}}"
+        "{{Medaillenspiegel|Weltmeisterschaften|1|1|0}}"
+    )
+    entry = parse.medal_totals_by_category(value)["weltmeisterschaften"]
+    assert entry["gold"] == "viele"
+    assert entry["silber"] == 2
 
 
 def test_medal_totals_by_category_huge_digit_param_name_does_not_crash():

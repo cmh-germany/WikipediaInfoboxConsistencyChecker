@@ -988,6 +988,58 @@ def test_medal_count_mismatch_huge_digit_run_does_not_crash():
     assert "medal_count_mismatch" in finding_ids(findings)
 
 
+def _medal_mismatch_messages(spiegel):
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Weltmeisterschaften"
+            "|Gold|2019 Doha|100 m|Gold|2021 Berlin|100 m}}"
+        ),
+        "Medaillenspiegel": spiegel,
+    }
+    return [f.message for f in check(params) if f.rule_id == "medal_count_mismatch"]
+
+
+def test_medal_count_mismatch_plain_number_message_unchanged():
+    messages = _medal_mismatch_messages(
+        "{{Medaillenspiegel|Weltmeisterschaften|3|0|0}}"
+    )
+    assert messages == [
+        "'Weltmeisterschaften': medal count mismatch between 'medaillen' and "
+        "'Medaillenspiegel' (gold 2 vs. 3, individual medals listed vs. "
+        "declared total)."
+    ]
+
+
+def test_medal_count_mismatch_non_numeric_total_says_not_a_number():
+    # Regression test for #27: used to read "gold 2 vs. 0".
+    messages = _medal_mismatch_messages(
+        "{{Medaillenspiegel|Weltmeisterschaften|viele|0|0}}"
+    )
+    assert len(messages) == 1
+    assert "gold 2 vs. 'viele', which is not a number" in messages[0]
+    assert "vs. 0" not in messages[0]
+
+
+@pytest.mark.parametrize(
+    "gold",
+    [
+        "2<ref>Quelle</ref>",
+        "2<!-- Stand 2021 -->",
+        "<small>2</small>",
+        "[[Leichtathletik-Weltmeisterschaften|2]]",
+    ],
+)
+def test_medal_count_mismatch_number_in_markup_matches(gold):
+    spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|{gold}|0|0}}}}"
+    assert _medal_mismatch_messages(spiegel) == []
+
+
+@pytest.mark.parametrize("silber", ["", "-", "–"])
+def test_medal_count_mismatch_empty_or_dash_counts_as_zero(silber):
+    spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|2|{silber}|0}}}}"
+    assert _medal_mismatch_messages(spiegel) == []
+
+
 def test_medal_counts_real_bolt_consistent_no_mismatch(bolt_params):
     findings = check(bolt_params)
     assert "medal_count_mismatch" not in finding_ids(findings)
