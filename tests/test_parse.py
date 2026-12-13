@@ -573,7 +573,26 @@ def test_medal_totals_by_category_huge_digit_run_does_not_crash():
         ("{{?}}", "{{?}}"),
         ("{{k.A.}}", "{{k.A.}}"),
         ("<!-- unbekannt -->", "<!-- unbekannt -->"),
-        ("<ref>Quelle</ref>", "<ref>Quelle</ref>"),
+        ("–{{?}}", "–{{?}}"),
+        # An empty value with a source is still empty.
+        ("<ref>Quelle</ref>", 0),
+        ("<ref>{{Internetquelle|url=x|titel=y}}</ref>", 0),
+        ("<!---->", 0),
+        # Review regressions: dashes and blanks in markup or entities.
+        ("&ndash;", 0),
+        ("&mdash;", 0),
+        ("–<ref>Quelle</ref>", 0),
+        ("''–''", 0),
+        ("<small>-</small>", 0),
+        ("&nbsp;", 0),
+        ("- -", 0),
+        # Review regressions: nested formatnum, struck-out old counts.
+        ("<small>{{formatnum:2}}</small>", 2),
+        ("'''{{formatnum:4}}'''", 4),
+        ("<s>2</s> 3", 3),
+        ("<del>2</del>3", 3),
+        ("<strike>2</strike> 3", 3),
+        ("<s>2</s>", 0),
     ],
 )
 def test_medal_totals_by_category_reads_count(raw, expected):
