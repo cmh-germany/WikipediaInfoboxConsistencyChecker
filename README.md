@@ -722,9 +722,9 @@ approximate date (`um 1914`, `ca.1990`, `Sommer 2012`, `nach 2010`, `vor
 Quelle)`), but not by a second date or a placeholder (`1.1.1990 oder
 2.2.1991`, `13.01.2017 (Stand 2018)`, `Sommer 2012 oder 2013`, `1990er
 ?`), which is reported. A note counts as a second date if it holds a
-3- or 4-digit number or a day and month; other numbers (`10:00 Uhr`,
-`Seite 3`) are fine. An approximate date may also
-be a span (`um 1914–1918`) and its note, if in parentheses, may name
+year from 1800 to 2099 that isn't a distance, or a day and month; other
+numbers (`10:00 Uhr`, `Seite 123`, `800 m`) are fine. An approximate date
+may also be a span (`um 1914–1918`) or a decade (`ca. 1990er Jahre`), and its note, if in parentheses, may name
 years (`ca. 1990 (laut Quelle 1992)`), but still no placeholder. The
 `date_impossible` check and these exemptions look at the visible text,
 so a date inside a `<ref>`, a footnote template or a comment (also

@@ -444,8 +444,8 @@ def _is_readable_date(field_name: str, value: str) -> bool:
 
 def _is_approximate_date(text: str, *, leading_only: bool) -> bool:
     """Whether text (already plain_date_text) is an approximate date: a
-    prefix like "um" or "Sommer" followed by a readable date or span
-    ("um 1914–1918"), then nothing but a plain note
+    prefix like "um" or "Sommer" followed by a readable date, span ("um
+    1914–1918") or decade ("ca. 1990er Jahre"), then nothing but a plain note
     (parse.is_plain_note) or a note in parentheses, which may name years
     but no placeholder ("ca. 1990 (laut Quelle 1992)"); anything goes
     with leading_only. "Sommer 2012 oder 2013" or "nach 2010 ?
@@ -453,10 +453,12 @@ def _is_approximate_date(text: str, *, leading_only: bool) -> bool:
     if not (prefix := _APPROXIMATE_PREFIX_RE.match(text)):
         return False
     rest = text[prefix.end() :]
-    date_text = leading_date_text(rest)
-    if date_text is None or parse_date(date_text) is None:
+    if decade := _DECADE_RE.match(rest):
+        after = rest[decade.end() :]
+    elif (date_text := leading_date_text(rest)) and parse_date(date_text):
+        after = rest[len(date_text) :]
+    else:
         return False
-    after = rest[len(date_text) :]
     if span_end := _SPAN_END_RE.match(after):
         after = after[span_end.end() :]
     if leading_only or is_plain_note(after):
