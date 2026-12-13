@@ -931,9 +931,12 @@ documented there keeps working.
   `29. Februar 2023` or `31.02.2017`, are not read as a (bogus) date but
   reported as `date_impossible`. The date rules themselves still read
   the raw value, including `<ref>`s and markup, so a value like
-  `1990<ref>Bericht vom 31. Juni 2005</ref>` is skipped by them without
-  any finding, although its visible text is a valid year (see
-  [issue #141](https://github.com/cmh-germany/WikipediaInfoboxConsistencyChecker/issues/141)).
+  `1990<ref>Bericht vom 31. Juni 2005</ref>` or `<small>2010</small>` is
+  skipped by them although its visible text is a valid year. Since no
+  rule checks such a value, it is reported as `date_unparseable` (low,
+  not `date_impossible`, since the visible date is fine) until
+  [issue #141](https://github.com/cmh-germany/WikipediaInfoboxConsistencyChecker/issues/141)
+  makes the rules read the visible text.
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
