@@ -549,18 +549,22 @@ def _is_dash_only(text: str) -> bool:
     return has_dash
 
 
-# Known ways of saying "unknown" in a count with no visible text:
-# templates (compared lowercased, without spaces) and words in a comment.
+# Templates saying "unknown" in a count with no visible text, compared
+# lowercased and without spaces. Comments use the date code's
+# placeholder words instead (see _is_unknown_comment).
 _UNKNOWN_TEMPLATES = frozenset({"?", "k.a.", "k.a", "ka", "unbekannt"})
-_UNKNOWN_COMMENT_RE = re.compile(
-    r"\?|\bunbekannt\b|\bk\.\s*a\b|\bn\.\s*b\b", re.IGNORECASE
-)
+
+
+def _is_unknown_comment(text: str) -> bool:
+    """Whether a comment says "unknown": a "?" or one of the placeholder
+    words the date checks also recognize (_PLACEHOLDER_WORD_RE)."""
+    return "?" in text or _PLACEHOLDER_WORD_RE.search(text) is not None
 
 
 def _has_placeholder(code: Any) -> bool:
     """Whether a count without visible text says "unknown", outside its
     <ref>s: a template like {{?}} or {{k.A.}}, or a comment like
-    "<!-- unbekannt -->" (see _UNKNOWN_TEMPLATES, _UNKNOWN_COMMENT_RE).
+    "<!-- unbekannt -->" (see _UNKNOWN_TEMPLATES, _is_unknown_comment).
     Only these known markers count: any other comment ("<!-- Stand 2019
     -->") or invisible template ({{nbsp}}) leaves an empty count, i.e. 0,
     as does a lone <ref>, an empty count with a source."""
@@ -569,8 +573,7 @@ def _has_placeholder(code: Any) -> bool:
         _normalize_template_name(tmpl.name).replace(" ", "") in _UNKNOWN_TEMPLATES
         for tmpl in code.filter_templates()
     ) or any(
-        _UNKNOWN_COMMENT_RE.search(str(comment.contents))
-        for comment in code.filter_comments()
+        _is_unknown_comment(str(comment.contents)) for comment in code.filter_comments()
     )
 
 

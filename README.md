@@ -1047,7 +1047,8 @@ documented there keeps working.
   a lone `<ref>`), as the `Medaillenspiegel` template itself shows an
   empty count as 0 -- unless it holds a known "unknown" marker outside its
   refs: a `{{?}}`, `{{k.A.}}`/`{{kA}}` or `{{unbekannt}}` template, or a
-  comment saying `?`, `unbekannt`, `k. A.` or `n. b.`. Any other comment
+  comment saying `?` or one of the date checks' placeholder words
+  (`unbekannt`, `unbek.`, `k. A.`, `n. b.`). Any other comment
   (`<!-- Stand 2019 -->`) or invisible template (`{{nbsp}}`) still leaves
   an empty count, i.e. 0. A total that doesn't start with a number -- free
   text like `viele`, or such a placeholder -- is reported as
