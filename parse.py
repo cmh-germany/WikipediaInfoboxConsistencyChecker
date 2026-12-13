@@ -3,6 +3,7 @@ wikitext, and provides a small helper to parse (possibly incomplete)
 date values."""
 
 import calendar
+import html
 import re
 from collections import namedtuple
 from collections.abc import Iterator
@@ -636,9 +637,11 @@ _NUMERIC_DATE_RE = re.compile(r"(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?!\d)")
 def plain_date_text(value: str) -> str:
     """The visible text of a date value, without <ref>s, comments, link
     targets and HTML tags ("13.01.2017 <small>(Stand)</small>" ->
-    "13.01.2017 (Stand)"), for checks that match a value's whole shape
+    "13.01.2017 (Stand)"), with HTML entities decoded ("&ndash;" -> "–",
+    "&#160;" -> a space), for checks that match a value's whole shape
     rather than searching it for a date like parse_date does."""
-    return " ".join(_HTML_TAG_RE.sub(" ", _text_without_refs(value)).split())
+    text = html.unescape(_HTML_TAG_RE.sub(" ", _text_without_refs(value)))
+    return " ".join(text.split())
 
 
 # Placeholders for an unknown value: "unbekannt"/"unbek.", "k. A."/"k.A"

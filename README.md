@@ -718,14 +718,21 @@ Mai 2017)`). Some forms are fine on purpose and not reported: an
 approximate date (`um 1914`, `ca.1990`, `Sommer 2012`, `nach 2010`, `vor
 2010`), a decade (`1990er`, `1990er Jahre`), and a valid numeric date
 (`13.01.2017`). Each may be followed by a note or punctuation
-(`13.01.2017.`, `13.01.2017, Halle`, `um 1914 (laut Quelle)`), but not by
-a second date or a placeholder (`1.1.1990 oder 2.2.1991`, `Sommer 2012
-oder 2013`, `1990er ?`), which is reported. An approximate date may also
+(`13.01.2017.`, `13.01.2017, Halle`, `13.01.2017 (U20)`, `um 1914 (laut
+Quelle)`), but not by a second date or a placeholder (`1.1.1990 oder
+2.2.1991`, `13.01.2017 (Stand 2018)`, `Sommer 2012 oder 2013`, `1990er
+?`), which is reported. A note counts as a second date if it holds a
+3- or 4-digit number or a day and month; other numbers (`10:00 Uhr`,
+`Seite 3`) are fine. An approximate date may also
 be a span (`um 1914–1918`) and its note, if in parentheses, may name
-years (`ca. 1990 (laut Quelle 1992)`), but still no placeholder. All of
-these checks look at the visible text, so a date inside a `<ref>` or a
-comment (also nested, e.g. `<small><ref>...</ref></small>`) and HTML
-tags around the value don't count. For `nationalkader`, which the infobox
+years (`ca. 1990 (laut Quelle 1992)`), but still no placeholder. The
+`date_impossible` check and these exemptions look at the visible text,
+so a date inside a `<ref>`, a footnote template or a comment (also
+nested, e.g. `<small><ref>...</ref></small>`) and HTML tags around the
+value don't count, and HTML entities are decoded (`um 1914&ndash;1918`,
+`13.01.2017&#160;(Stand)`). Whether a value is readable at all is
+decided on the raw value, exactly as the rules read it (see Known
+Limitations). For `nationalkader`, which the infobox
 shows as "seit <value>", only its leading date counts, as for every rule
 reading it: anything after it (`01.05.2010 {{GER}}`, `2010 (ab 31.
 Februar 2013 ...)`) is context.
