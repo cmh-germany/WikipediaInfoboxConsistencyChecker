@@ -688,6 +688,9 @@ def test_date_range_of_parsed_month_and_year_spans_the_month():
         "31.02.2017",
         "45.13.2017",
         "31.02.2017 <small>(Stand)</small>",
+        # The leading numeric date counts, not a later readable one.
+        "31.02.2017 (Stand 1. Mai 2017)",
+        "31.02.2017 ? unbekannt",
     ],
 )
 def test_is_impossible_date_true_for_nonexistent_full_date(value):
@@ -728,9 +731,147 @@ def test_numeric_date_reads_leading_numeric_date(value, expected):
     assert parse.parse_date(value) is None
 
 
-@pytest.mark.parametrize("value", ["", "2017", "Stand: 13.01.2017", "13.01.20171"])
-def test_numeric_date_none_without_leading_numeric_date(value):
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "2017",
+        "Stand: 13.01.2017",
+        "13.01.20171",
+        # More than one plain date (review of #137).
+        "13.01.2017 ? unbekannt",
+        "1.1.1990 oder 2.2.1991",
+        "13.01.2017 (Stand 2018)",
+        "13.01.2017 (unbekannt)",
+        "13.01.2017 (k. A.)",
+        "13.01.2017 ?",
+    ],
+)
+def test_numeric_date_none_without_plain_numeric_date(value):
     assert parse.numeric_date(value) is None
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "13.01.2017 [Stand]",
+        "13.01.2017 ()",
+        # Review of #140: trailing punctuation and short notes.
+        "13.01.2017.",
+        "13.01.2017, Halle",
+        "13.01.2017 Stand",
+        "13.01.2017 (Stand) (Halle)",
+    ],
+)
+def test_numeric_date_allows_a_plain_note(value):
+    assert parse.numeric_date(value) == DateParts(2017, 1, 13)
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["01.05.2010 (bis 2014 {{GER}})", "13.01.2017 (ab 2018 für GER)", "13.01.2017 ?"],
+)
+def test_numeric_date_leading_only_ignores_the_rest(value):
+    # nationalkader: everything after the leading date is context.
+    assert parse.numeric_date(value, leading_only=True) is not None
+    assert parse.numeric_date(value) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("", True),
+        (".", True),
+        (", Halle", True),
+        ("(Stand)", True),
+        ("(Stand 2018)", False),
+        ("oder 2.2.1991", False),
+        ("?", False),
+        ("oder unbekannt", False),
+        ("(k.A.)", False),
+        # Review 5 of #140: more placeholder spellings, and a lone dash.
+        ("/ k.A", False),
+        ("(k. A)", False),
+        ("(unbek.)", False),
+        ("(n. b.)", False),
+        ("n.b.", False),
+        ("–", False),
+        (" / - ", False),
+        ("—", False),
+        ("– Halle", True),
+        (", Kapitel A", True),
+        ("(Bank)", True),
+        # Review 6 of #140: numbers that aren't a year are fine.
+        ("(U20)", True),
+        (", 10:00 Uhr", True),
+        ("(Seite 3)", True),
+        ("(Stand 2.3.)", False),
+        # Review 7 of #140: only a plausible year that isn't a distance.
+        ("(Seite 123)", True),
+        ("(800 m)", True),
+        ("(1500 m Halle)", True),
+        ("(10000 m)", True),
+        ("(1900 Meter)", True),
+        ("(Stand 2018)", False),
+        ("(2018-Bericht)", False),
+        ("(Stand 1799)", True),
+    ],
+)
+def test_is_plain_note(text, expected):
+    assert parse.is_plain_note(text) is expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "31. Februar 1995 (Halle)",
+        "2020-13-45 (Halle)",
+        "31.02.2017 (Halle)",
+        "{{DATUM|31|2|1995}} bis 2010",
+    ],
+)
+def test_is_impossible_date_leading_only_true_for_impossible_leading_date(value):
+    assert parse.is_impossible_date(value, leading_only=True)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "?",
+        "2010",
+        "seit 2010 (ab 31. Februar 2013 für GER)",
+        "1999 (ab 31. Februar 2013 für Deutschland)",
+        "13.01.2017 (Stand 31. Februar 2017)",
+    ],
+)
+def test_is_impossible_date_leading_only_ignores_later_dates(value):
+    assert not parse.is_impossible_date(value, leading_only=True)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # Review of #140: a date in a <ref> is not part of the value.
+        ("2004<ref>Bericht vom 31. Juni 2005</ref>", False),
+        ("2004 <!-- 31. Juni 2005 -->", False),
+        # Review of #140: a valid leading numeric date doesn't hide an
+        # impossible one after it.
+        ("13.01.2017 (Stand 31. Februar 2017)", True),
+        ("13.01.2017 (Stand 1. Mai 2017)", False),
+        # Review 4 of #140: every written date counts, in any format.
+        ("1. Mai 2017 (Stand 31. Februar 2017)", True),
+        ("13.01.2017 (Stand 31.02.2017)", True),
+        ("2010 (Stand 31.02.2013)", True),
+        ("2010 (Stand 2013-02-31)", True),
+        ("2010 (Stand {{DATUM|31|2|2013}})", True),
+        ("1. Mai 2017 (Stand 13.01.2017, 2017-05-02, {{DATUM|1|2|2017}})", False),
+        # Not a numeric date: part of a longer number.
+        ("Version 1.31.02.2017", False),
+    ],
+)
+def test_is_impossible_date_on_visible_text(value, expected):
+    assert parse.is_impossible_date(value) is expected
 
 
 @pytest.mark.parametrize(
@@ -739,10 +880,67 @@ def test_numeric_date_none_without_leading_numeric_date(value):
         ("13.01.2017 <small>(Stand)</small>", "13.01.2017 (Stand)"),
         ("um 1914<ref>Bericht</ref>", "um 1914"),
         ("[[Juni]] [[2021]] <!-- x -->", "Juni 2021"),
+        # Nested in other tags or in each other (review round 3 of #140).
+        ("2004 <small><ref>Bericht vom 31. Juni 2005</ref></small>", "2004"),
+        ("2004 <small><!-- 31. Juni 2005 --> (Halle)</small>", "2004 (Halle)"),
+        ("2004 <span><ref>a<ref>b</ref></ref> x</span>", "2004 x"),
+        ('2004<ref name="a">x</ref><ref name="a" />', "2004"),
+        # Footnote templates (review 5 of #140), also nested.
+        ("2004{{#tag:ref|Bericht vom 31. Juni 2005}}", "2004"),
+        ("2004{{#tag: ref|x}} (Halle)", "2004 (Halle)"),
+        ("2004{{FN|1}}", "2004"),
+        ("2004 <small>{{efn|31.02.2005}}</small>", "2004"),
+        # Other templates stay.
+        ("2004 {{GER}}", "2004 {{GER}}"),
+        # HTML entities are decoded (review 6 of #140).
+        ("um 1914&ndash;1918", "um 1914–1918"),
+        ("13.01.2017&#160;(Stand)", "13.01.2017 (Stand)"),
+        ("13.01.2017&nbsp;(Stand)", "13.01.2017 (Stand)"),
     ],
 )
 def test_plain_date_text_drops_refs_comments_links_and_tags(value, expected):
     assert parse.plain_date_text(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("Ende 2019", DateParts(2019, None, None)),
+        ("Anfang 2010", DateParts(2010, None, None)),
+        ("mitte 2015 (Halle)", DateParts(2015, None, None)),
+    ],
+)
+def test_parse_date_narrowed_down_year(value, expected):
+    assert parse.parse_date(value) == expected
+    assert parse.parse_leading_date(value) == expected
+
+
+@pytest.mark.parametrize("value", ["Ende", "Ende 20199", "Sommer 2012", "nach 2010"])
+def test_parse_date_other_year_prefixes_return_none(value):
+    assert parse.parse_date(value) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("2020-05-12 (Halle)", DateParts(2020, 5, 12)),
+        ("2020-05-12<ref>x</ref>", DateParts(2020, 5, 12)),
+        ("2020-05-12", DateParts(2020, 5, 12)),
+    ],
+)
+def test_parse_date_iso_date_with_trailing_text(value, expected):
+    assert parse.parse_date(value) == expected
+
+
+@pytest.mark.parametrize("value", ["2020-13-45 (Halle)", "2020-13-45<ref>x</ref>"])
+def test_parse_date_impossible_iso_date_with_trailing_text(value):
+    # Used to fall through to the leading year 2020 (review of #137).
+    assert parse.parse_date(value) is None
+    assert parse.is_impossible_date(value)
+
+
+def test_parse_date_iso_like_range_is_not_an_iso_date():
+    assert parse.parse_date("2020-05-12-13") == DateParts(2020, None, None)
 
 
 def test_parse_date_unrecognized_free_text_returns_none():
@@ -969,6 +1167,7 @@ def test_single_year_date_range_ambiguous_or_unparseable_is_none(value):
         ("2004<ref>Abgerufen am 2. März 2015.</ref>", 2004),
         ("2004/05<ref>Bericht vom 1. Mai 2010</ref>", 2005),
         ("2004 <!-- 2010? -->", 2004),
+        ("2004 <small><ref>Bericht vom 1. Mai 2010</ref></small>", 2004),
         (
             "2004 (Halle), 2006 (Freiluft)<ref>Interview, 12. Mai 2016</ref>",
             2006,
