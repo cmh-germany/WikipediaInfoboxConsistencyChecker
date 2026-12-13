@@ -294,9 +294,19 @@ def extract_implausible_medal_years(value: str) -> list[int]:
 
 def _text_without_refs(value: Any) -> str:
     """The visible text of a value (e.g. a medal entry's "Jahr Ort"
-    argument), without <ref>...</ref> footnotes and HTML comments, also
-    nested ones ("<small><ref>...</ref></small>")."""
+    argument), without <ref>...</ref> footnotes, footnote/citation
+    templates ("{{#tag:ref|...}}", "{{FN|...}}", see _HIDDEN_TEMPLATES)
+    and HTML comments, also nested ones ("<small><ref>...</ref></small>")."""
     code = mwparserfromhell.parse(str(value))
+    while hidden := next(
+        (
+            tmpl
+            for tmpl in code.filter_templates(recursive=True)
+            if _is_hidden_template(tmpl.name)
+        ),
+        None,
+    ):
+        code.remove(hidden)
     # One at a time, re-searching after each removal: removing a ref
     # also removes anything nested in it, which then can't be removed
     # again on its own.
