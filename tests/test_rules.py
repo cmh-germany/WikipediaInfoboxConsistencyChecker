@@ -494,7 +494,15 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         ("geburtstag", "2020-05-12 (Halle)"),
         # Review of #140: a date in a <ref> is not part of the value.
         ("karriereende", "2004<ref>Bericht vom 31. Juni 2005</ref>"),
+        # The date rules still read the raw value and skip this one
+        # silently (issue #141); only the absence of a finding is pinned.
         ("geburtstag", "2004<ref>Bericht vom 31. Juni 2005</ref>"),
+        # Review 5 of #140: footnote templates, like <ref>s.
+        ("karriereende", "2004{{#tag:ref|Bericht vom 31. Juni 2005}}"),
+        ("karriereende", "2004{{FN|31. Juni 2005}}"),
+        ("update", "13.01.2017{{efn|31.02.2017}}"),
+        # A dash inside a note is not a placeholder.
+        ("update", "13.01.2017 – Halle"),
         # Review of #140: trailing punctuation or a short note.
         ("update", "13.01.2017."),
         ("update", "13.01.2017, Halle"),
@@ -554,6 +562,14 @@ def test_date_values_legitimate_forms_no_finding(field_name, value):
         ("karriereende", "ca. 1990 (unbekannt)"),
         ("karriereende", "ca. 1990 1992"),
         ("karriereende", "um 1914–1918 oder 1920"),
+        # Review 5 of #140: more placeholder spellings, and a lone dash.
+        ("update", "13.01.2017 / k.A"),
+        ("update", "13.01.2017 (k. A)"),
+        ("update", "13.01.2017 (n. b.)"),
+        ("update", "13.01.2017 n.b."),
+        ("update", "13.01.2017 -"),
+        ("karriereende", "1990er –"),
+        ("karriereende", "Sommer 2012 (unbek.)"),
     ],
 )
 def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):

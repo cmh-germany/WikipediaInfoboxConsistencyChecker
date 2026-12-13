@@ -712,6 +712,18 @@ def test_numeric_date_leading_only_ignores_the_rest(value):
         ("?", False),
         ("oder unbekannt", False),
         ("(k.A.)", False),
+        # Review 5 of #140: more placeholder spellings, and a lone dash.
+        ("/ k.A", False),
+        ("(k. A)", False),
+        ("(unbek.)", False),
+        ("(n. b.)", False),
+        ("n.b.", False),
+        ("–", False),
+        (" / - ", False),
+        ("—", False),
+        ("– Halle", True),
+        (", Kapitel A", True),
+        ("(Bank)", True),
     ],
 )
 def test_is_plain_note(text, expected):
@@ -782,6 +794,13 @@ def test_is_impossible_date_on_visible_text(value, expected):
         ("2004 <small><!-- 31. Juni 2005 --> (Halle)</small>", "2004 (Halle)"),
         ("2004 <span><ref>a<ref>b</ref></ref> x</span>", "2004 x"),
         ('2004<ref name="a">x</ref><ref name="a" />', "2004"),
+        # Footnote templates (review 5 of #140), also nested.
+        ("2004{{#tag:ref|Bericht vom 31. Juni 2005}}", "2004"),
+        ("2004{{#tag: ref|x}} (Halle)", "2004 (Halle)"),
+        ("2004{{FN|1}}", "2004"),
+        ("2004 <small>{{efn|31.02.2005}}</small>", "2004"),
+        # Other templates stay.
+        ("2004 {{GER}}", "2004 {{GER}}"),
     ],
 )
 def test_plain_date_text_drops_refs_comments_links_and_tags(value, expected):
