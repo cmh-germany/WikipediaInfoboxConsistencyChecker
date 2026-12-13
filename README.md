@@ -725,14 +725,15 @@ Quelle)`), but not by a second date or a placeholder (`1.1.1990 oder
 year from 1800 to 2099 that isn't a distance, or a day and month; other
 numbers (`10:00 Uhr`, `Seite 123`, `800 m`) are fine. An approximate date
 may also be a span (`um 1914–1918`) or a decade (`ca. 1990er Jahre`), and its note, if in parentheses, may name
-years (`ca. 1990 (laut Quelle 1992)`), but still no placeholder. The
-`date_impossible` check and these exemptions look at the visible text,
-so a date inside a `<ref>`, a footnote template or a comment (also
-nested, e.g. `<small><ref>...</ref></small>`) and HTML tags around the
-value don't count, and HTML entities are decoded (`um 1914&ndash;1918`,
-`13.01.2017&#160;(Stand)`). Whether a value is readable at all is
-decided on the raw value, exactly as the rules read it (see Known
-Limitations). For `nationalkader`, which the infobox
+years (`ca. 1990 (laut Quelle 1992)`), but still no placeholder. All
+date rules, these two checks and the exemptions read the same visible
+text: a date inside a `<ref>`, a footnote template (`{{FN|...}}`,
+`{{#tag:ref|...}}`, ...) or a comment, also nested (e.g.
+`<small><ref>...</ref></small>`), is ignored, HTML tags around the value
+don't hide it, and HTML entities are decoded (`um 1914&ndash;1918`,
+`13.01.2017&#160;(Stand)`). So `1990<ref>Bericht vom 31. Juni
+2005</ref>` is read as 1990 by every rule and reported by none, and
+`<small>1995</small>` is read as 1995. For `nationalkader`, which the infobox
 shows as "seit <value>", only its leading date counts, as for every rule
 reading it: anything after it (`01.05.2010 {{GER}}`, `2010 (ab 31.
 Februar 2013 ...)`) is context.
@@ -936,14 +937,10 @@ documented there keeps working.
   unrecognized values, placeholders like `?` included, are. Dates that
   don't exist in the calendar, such as `2020-13-45`, `31. Februar 1995`,
   `29. Februar 2023` or `31.02.2017`, are not read as a (bogus) date but
-  reported as `date_impossible`. The date rules themselves still read
-  the raw value, including `<ref>`s and markup, so a value like
-  `1990<ref>Bericht vom 31. Juni 2005</ref>` or `<small>2010</small>` is
-  skipped by them although its visible text is a valid year. Since no
-  rule checks such a value, it is reported as `date_unparseable` (low,
-  not `date_impossible`, since the visible date is fine) until
-  [issue #141](https://github.com/cmh-germany/WikipediaInfoboxConsistencyChecker/issues/141)
-  makes the rules read the visible text.
+  reported as `date_impossible`. Dates are read from the visible text
+  only: dates in `<ref>`s, footnote templates and comments are ignored,
+  so a citation's date never counts as the field's date, but a date
+  that is only given in a footnote isn't read either.
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
@@ -1020,7 +1017,8 @@ documented there keeps working.
   (`2004/05`, `1999/00`) as its second year, separate indoor/outdoor
   ends (`2004 (Halle), 2006 (Freiluft)`) as the later one, and a
   comeback (`2004 (Comeback 2008, endgültig 2012)`) as the final end.
-  Years in `<ref>` footnotes and comments are ignored. Any other value
+  Years in `<ref>` footnotes, footnote templates and comments are
+  ignored, and a line break (`<br />`) separates ends like a comma. Any other value
   with several years (e.g. `2008 bzw. 2014`, or a comeback without a
   final end) is skipped rather than guessed.
 * The medal-count cross-check compares individual `medaillen` entries
@@ -1100,7 +1098,12 @@ dates like `13.01.2017` (5, all in `update`). No impossible calendar date occurr
 in the sample, so `date_impossible` is covered by the tests only. The
 follow-up review fixes (narrowed-down years, more approximate forms,
 stricter numeric dates, leading ISO dates with trailing text) changed
-neither a parsed date nor a finding in the same sample.
+neither a parsed date nor a finding in the same sample. Reading every
+date from the visible text (issue #141) didn't change a parsed date or
+a finding there either: apart from wikilinks, which were already
+resolved, only seven date values carry markup (a trailing `<ref ...
+/>`, `<small>` or `&nbsp;`), and all of them were already read
+correctly.
 
 **`medal_entry_incomplete` (issue #25):** validated against the same
 1,473 cached articles, with 3,466 `{{Medaillen Sommersport}}` calls in

@@ -902,6 +902,49 @@ def test_plain_date_text_drops_refs_comments_links_and_tags(value, expected):
     assert parse.plain_date_text(value) == expected
 
 
+def test_plain_date_text_empty():
+    assert parse.plain_date_text("") == ""
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # Issue #141: the visible date counts, not one in a footnote.
+        ("1990<ref>Bericht vom 31. Juni 2005</ref>", DateParts(1990, None, None)),
+        ("1990<ref>Abgerufen am 1. Mai 2030.</ref>", DateParts(1990, None, None)),
+        ("<ref>Abgerufen am 1. Mai 2030.</ref>1990", DateParts(1990, None, None)),
+        ("2004{{FN|31. Juni 2005}}", DateParts(2004, None, None)),
+        ("2004 <small><ref>1. Mai 2030</ref></small>", DateParts(2004, None, None)),
+        ("1990 <!-- 1. Mai 2030 -->", DateParts(1990, None, None)),
+        ("<small>1995</small>", DateParts(1995, None, None)),
+        ("12.&nbsp;März 1995", DateParts(1995, 3, 12)),
+        # Other templates stay, so {{DATUM}} is read as before.
+        ("{{DATUM|21|8|1986}}<ref>1. Mai 2030</ref>", DateParts(1986, 8, 21)),
+        ("<small>{{DATUM|21|8|1986}}</small>", DateParts(1986, 8, 21)),
+    ],
+)
+def test_parse_date_reads_the_visible_text(value, expected):
+    assert parse.parse_date(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("<small>2010</small>", DateParts(2010, None, None)),
+        ("<ref>1. Mai 2013</ref>2010 {{GER}}", DateParts(2010, None, None)),
+        ("2010{{FN|ab 1. Mai 2013}}", DateParts(2010, None, None)),
+    ],
+)
+def test_parse_leading_date_reads_the_visible_text(value, expected):
+    assert parse.parse_leading_date(value) == expected
+
+
+def test_parse_date_impossible_date_only_in_footnote_is_not_impossible():
+    value = "1990<ref>Bericht vom 31. Juni 2005</ref>"
+    assert parse.parse_date(value) == DateParts(1990, None, None)
+    assert not parse.is_impossible_date(value)
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
@@ -1172,6 +1215,12 @@ def test_single_year_date_range_ambiguous_or_unparseable_is_none(value):
             "2004 (Halle), 2006 (Freiluft)<ref>Interview, 12. Mai 2016</ref>",
             2006,
         ),
+        # Issue #141: footnote templates and markup, like parse_date.
+        ("2004{{FN|Interview, 12. Mai 2016}}", 2004),
+        ("<small>2004</small>", 2004),
+        ("2004 <small>(Halle)</small>, 2006 <small>(Freiluft)</small>", 2006),
+        ("2004 (Halle)<br>2006 (Freiluft)", 2006),
+        ("2004/05&nbsp;<ref>x</ref>", 2005),
     ],
 )
 def test_latest_career_end_year(value, expected):

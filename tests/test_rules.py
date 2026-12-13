@@ -647,16 +647,69 @@ def test_date_impossible_not_flagged_for_valid_or_trailing_dates(field_name, val
         ("geburtstag", "1990<ref>Bericht vom 31. Juni 2005</ref>"),
         ("geburtstag", "2004{{FN|31. Juni 2005}}"),
         ("nationalkader", "<small>2010</small>"),
+        ("geburtstag", "<small>1995</small>"),
+        ("sterbedatum", "2004 <small><ref>Bericht vom 31. Juni 2005</ref></small>"),
+        ("update", "Mai 2015 <!-- 31. Juni 2005 -->"),
     ],
 )
-def test_date_unparseable_when_rules_skip_a_visibly_fine_value(field_name, value):
-    # Review 6 of #140: readability is decided on the raw value the rules
-    # read, and they skip these (issue #141). Low, not date_impossible,
-    # since the visible value is a fine date. Once #141 makes the rules
-    # read the visible text, these should give no finding at all.
-    findings = check({field_name: value})
-    assert finding_by_id(findings, "date_unparseable").severity == "low"
-    assert "date_impossible" not in finding_ids(findings)
+def test_date_values_visibly_fine_value_no_finding(field_name, value):
+    # Issue #141: the rules read the visible text too, so a fine date
+    # with a ref or markup around it is readable. Until then, these were
+    # a low date_unparseable (review 6 of #140).
+    ids = finding_ids(check({field_name: value}))
+    assert "date_unparseable" not in ids
+    assert "date_impossible" not in ids
+
+
+@pytest.mark.parametrize(
+    "geburtstag",
+    [
+        "1990<ref>Abgerufen am 1. Mai 2030.</ref>",
+        "<ref>Abgerufen am 1. Mai 2030.</ref>1990",
+        "1990 <small><ref>Abgerufen am 1. Mai 2030.</ref></small>",
+        "1990{{FN|Abgerufen am 1. Mai 2030.}}",
+        "1990{{#tag:ref|Abgerufen am 1. Mai 2030.}}",
+        "1990 <!-- 1. Mai 2030 -->",
+    ],
+)
+def test_date_rules_ignore_a_date_in_a_footnote(geburtstag):
+    # Issue #141: parse_date used to search the raw value and read the
+    # citation's date 2030 as the birth date.
+    params = {"geburtstag": geburtstag, "nationalkader": "2010"}
+    assert check(params) == []
+
+
+@pytest.mark.parametrize(
+    "sterbedatum",
+    ["2004<ref>Bericht vom 31. Juni 2005</ref>", "2004{{efn|31.02.2005}}"],
+)
+def test_date_rules_read_visible_date_next_to_an_impossible_footnote_date(
+    sterbedatum,
+):
+    # The visible date is read (here: before the birth date), the
+    # impossible one in the footnote is not reported.
+    ids = finding_ids(check({"geburtstag": "2010", "sterbedatum": sterbedatum}))
+    assert "death_date_before_birth_date" in ids
+    assert "date_impossible" not in ids
+
+
+def test_date_rules_read_a_date_wrapped_in_markup():
+    # Issue #141: "<small>1995</small>" didn't start with a year, so every
+    # rule skipped the field.
+    params = {"geburtstag": "<small>1995</small>", "nationalkader": "1990"}
+    assert "national_squad_before_birth" in finding_ids(check(params))
+    params = {"geburtstag": "2005", "nationalkader": "<small>2010</small>"}
+    assert "national_squad_implausibly_young" in finding_ids(check(params))
+    params = {"karriereende": "<small>1990</small>", "nationalkader": "2000"}
+    assert "career_end_before_national_squad" in finding_ids(check(params))
+
+
+def test_date_rules_read_datum_template():
+    # {{DATUM|...}} is a template, not markup: it stays readable.
+    ids = finding_ids(check({"geburtstag": "{{DATUM|1|5|2030}}<ref>x</ref>"}))
+    assert "birth_date_in_future" in ids
+    assert "date_unparseable" not in ids
+    assert "date_impossible" in finding_ids(check({"update": "{{DATUM|31|2|2020}}"}))
 
 
 @pytest.mark.parametrize("field_name", DATE_FIELDS)
