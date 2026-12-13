@@ -1087,16 +1087,121 @@ def test_medal_implausibly_young_is_flagged():
     assert finding_by_id(findings, "medal_implausibly_young").severity == "low"
 
 
-def test_medal_year_before_birth_typo_outside_old_extraction_window_is_flagged():
-    # Regression test, same root cause as issue #23: a typo like "1023"
-    # (meant "2023") falls outside the 18xx/19xx/20xx range
-    # extract_medal_years used to restrict itself to, so it was
-    # silently never extracted and this rule never fired.
+@pytest.mark.parametrize("year", ["2105", "1799", "1023"])
+def test_implausible_medal_year_is_flagged(year):
+    # Issue #24: a typo'd medal year is reported as such, instead of
+    # being silently dropped or compared with the birth date (a "1023"
+    # used to show up as medal_before_birth).
     params = {
         "geburtstag": "2000-01-01",
-        "medaillen": "{{Medaillen Sommersport|Gold|1023 Testort|100 m}}",
+        "medaillen": f"{{{{Medaillen Sommersport|Gold|{year} Testort|100 m}}}}",
     }
-    assert "medal_before_birth" in finding_ids(check(params))
+    findings = check(params)
+    assert finding_ids(findings) == {"medal_year_implausible"}
+    finding = finding_by_id(findings, "medal_year_implausible")
+    assert finding.severity == "medium"
+    assert finding.params == ["medaillen"]
+    assert finding.message == (
+        f"Medal entry year {year} is not a plausible year (expected 1800-2099)."
+    )
+
+
+def test_implausible_medal_year_not_hidden_by_ref_template():
+    # The #tag:ref's access date 2015 used to count as the entry's
+    # plausible year, hiding the 2105 typo.
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2105 Doha"
+            "{{#tag:ref|Ergebnisliste, abgerufen am 2. März 2015}}|100 m}}"
+        )
+    }
+    finding = finding_by_id(check(params), "medal_year_implausible")
+    assert "2105" in finding.message
+    assert "2015" not in finding.message
+
+
+def test_several_implausible_medal_years_in_one_finding():
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2105 Doha|100 m|Silber|Rom 1799|200 m}}"
+        )
+    }
+    findings = check(params)
+    assert [f.rule_id for f in findings] == ["medal_year_implausible"]
+    assert findings[0].message.startswith("Medal entry years 2105, 1799 are not")
+
+
+@pytest.mark.parametrize(
+    "year_place",
+    [
+        "1800 Testort",
+        "Testort 2008",
+        "2099 Testort",
+        "Winnipeg",
+        "",
+        "Doha&#160;2019",
+        "Doha&nbsp;2019",
+        "1.&#8211;3. Juli 2019",
+        "4×100 m Rom 1987",
+        "400-m-Hürden Rom 1987",
+        "1500 m Rom 2019",
+        "3000 m Hindernis Rom 2019",
+        "4×400 m Staffel",
+        "10.000 m Rom",
+        '<span style="color:#808080">Doha</span> 2019',
+        '<span style="width:100px">Rom</span>',
+        "Rom {{0|00}}",
+        # Never reported: not a 4-digit number (maintainer decision).
+        "Rom 205",
+        "20190",
+        "20191 Rom",
+        "9" * 5000,
+        # Markup separates rather than glues digits.
+        "2008<br />2012 Peking",
+        "Doha 2019<sup>1</sup>",
+        "Doha 2019{{FN|1}}",
+        "{{nowrap|Rom {{0|000}}}}",
+        "[[Datei:Flagge.svg|100px]] Rom",
+        "10&#160;000 Rom",
+        "100 mH Rom 2019",
+        "2000 Metern Hindernis Rom 2019",
+        "1500 Metres",
+        "3000 <small> m</small> Hindernis Rom",
+        "3000 {{nbsp}} m Hindernis Rom",
+    ],
+)
+def test_plausible_or_missing_medal_year_not_flagged(year_place):
+    params = {
+        "medaillen": f"{{{{Medaillen Sommersport|Gold|{year_place}|100 m}}}}",
+    }
+    assert "medal_year_implausible" not in finding_ids(check(params))
+
+
+def test_medal_year_rules_ignore_distance_that_looks_like_a_year():
+    # "2000 m Hindernis" used to be read as the medal year 2000, which
+    # made karriereende=2010 look fine although the medal is from 2019.
+    params = {
+        "karriereende": "2010",
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2000 m Hindernis Rom 2019|2000 m Hindernis}}"
+        ),
+    }
+    assert finding_ids(check(params)) == {"career_end_before_medal"}
+
+
+def test_medal_year_rules_ignore_implausible_year():
+    # The 2105 typo must neither be the latest medal (career end 2010
+    # would look premature) nor the earliest (a "1023" would precede the
+    # birth); only the plausible 2008 counts, which is fine.
+    params = {
+        "geburtstag": "1990-01-01",
+        "karriereende": "2010",
+        "medaillen": (
+            "{{Medaillen Sommersport|Gold|2105 Peking|100 m"
+            "|Gold|2008 Peking|200 m|Silber|1023 Rom|100 m}}"
+        ),
+    }
+    assert finding_ids(check(params)) == {"medal_year_implausible"}
 
 
 def test_medal_years_real_bolt_plausible_no_finding(bolt_params):

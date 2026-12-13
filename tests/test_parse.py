@@ -192,14 +192,166 @@ def test_extract_medal_years_empty_value():
     assert parse.extract_medal_years("") == []
 
 
-def test_extract_medal_years_implausible_typo_year_still_extracted():
-    # Regression test, same root cause as issue #23: extract_medal_years
-    # used to only match years starting with 18/19/20
-    # ("(1[89]\\d{2}|20\\d{2})"), so a transposed-digit typo like "1023"
-    # (meant "2023") was silently dropped instead of being extracted
-    # and later flagged by check_medal_year_before_birth.
-    value = "{{Medaillen Sommersport|Gold|1023 Doha|Weitsprung}}"
-    assert parse.extract_medal_years(value) == [1023]
+@pytest.mark.parametrize(
+    "year_place",
+    [
+        "2105 Doha",
+        "1799 Doha",
+        "1023 Doha",
+        "Doha 2105",  # place first, as in most real entries
+        "[[Doha 2105]]",
+    ],
+)
+def test_implausible_medal_year_is_reported_not_extracted(year_place):
+    # Issue #24: a typo'd medal year must surface as its own finding
+    # rather than be silently dropped, or be fed as a real year into the
+    # rules comparing medal years with the birth date or career end.
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert parse.extract_medal_years(value) == []
+    assert len(parse.extract_implausible_medal_years(value)) == 1
+
+
+@pytest.mark.parametrize(
+    "year_place",
+    ["1800 Paris", "1896 Athen", "Leipzig 1986", "2099 Doha", "1.–3. Juli 2019 Doha"],
+)
+def test_plausible_medal_year_is_extracted_not_reported(year_place):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert len(parse.extract_medal_years(value)) == 1
+    assert parse.extract_implausible_medal_years(value) == []
+
+
+@pytest.mark.parametrize(
+    "year_place",
+    [
+        "Winnipeg",  # place only (real entry: Kellie Suttle)
+        "unbekannt",
+        "",
+        "12-mal",  # a count, not a year
+        "<ref>abgerufen 2105</ref>",  # only digits are in a ref
+        "4×400 m Staffel",  # distances only
+        "10.000 m Rom",
+        "10 000 m Rom",
+        "10&#160;000 m Rom",
+        "10&#160;000 Rom",  # a thousands group isn't a year even without unit
+        '<span style="width:100px">Rom</span>',  # digits only in markup
+        "Rom {{0|00}}",
+        "{{nowrap|Rom {{0|000}}}}",  # nested spacer
+        "[[Datei:Flagge 1999.svg|100px]] Rom",  # image link
+        "Rom 1000px",
+        "Rom&#160;",
+        # 3- and 5+-digit numbers are never reported (maintainer decision).
+        "205 Doha",
+        "Rom 205",
+        "Doha&#160;205",
+        "20190 Doha",  # not split into 2019 + 0 either
+        "20191",
+        "9" * 5000,  # far beyond int()'s default digit limit
+        "4×400 m Staffel 205",
+        "1500 Metres",
+        "2000 Metern Hindernis",
+        "Rom{{Webarchiv|url=x|wayback=20150302}}",
+        "Rom{{FNZ|1|Ergebnisse 2105}}",
+        "Rom{{Literatur|Titel=Chronik|Jahr=2105}}",
+        "Rom{{#tag: ref|abgerufen am 2. März 2105}}",
+    ],
+)
+def test_medal_entry_without_year_is_neither_extracted_nor_reported(year_place):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert parse.extract_medal_years(value) == []
+    assert parse.extract_implausible_medal_years(value) == []
+
+
+@pytest.mark.parametrize(
+    "year_place",
+    [
+        "Doha&#160;2019",  # the entity's digits aren't a number "160"
+        "Doha&nbsp;2019",
+        "Doha&#x202F;2019",
+        "1.&#8211;3. Juli 2019",
+        "4×100 m Rom 2019",  # a distance before the year
+        "400-m-Hürden Rom 2019",
+        "1500 m Rom 2019",  # a 4-digit distance
+        "3000 m Hindernis Rom 2019",
+        "2000 m Hindernis Rom 2019",  # a distance that looks like a year
+        "5000-m-Lauf Rom 2019",
+        "10 km Rom 2019",
+        "800 Meter Rom 2019",
+        "10.000 m Rom 2019",  # thousands grouping
+        '<span style="color:#808080">Doha</span> 2019',  # tag attributes
+        "Rom {{0|00}}2019",  # invisible padding template
+        "{{CAN|Olympische Sommerspiele 2019|2=2019 Montreal}}",
+        "[[Leichtathletik-Weltmeisterschaften 2019|Doha 2019]]",
+        "Rom 2105 2019",  # the first *plausible* year counts
+        "100 mH Rom 2019",
+        "10 Kilometer Rom 2019",
+        "1760 yd Rom 2019",
+        "1000 Meilen Rom 2019",
+        "1000 Meile Rom 2019",
+        "2000 Metern Hindernis Rom 2019",
+        "2000 <small> m</small> Hindernis Rom 2019",  # tags become spaces
+        "2000 {{nbsp}} m Hindernis Rom 2019",
+        "1500 Metres Rom 2019",
+        "1000 Kilometern Rom 2019",
+        "1000 Miles Rom 2019",
+        "1000 Yards Rom 2019",
+        # Footnote/citation templates are dropped, not read.
+        "Doha 2019{{#tag:ref|Ergebnisliste, abgerufen am 2. März 2015}}",
+        "{{efn|Stand 2015}}Doha 2019",
+        "{{Anm.|1999 annulliert}}Doha 2019",
+        "{{Internetquelle|url=x|titel=Ergebnisse 2015|abruf=2020-01-01}} Doha 2019",
+        # Tags and templates separate digits instead of gluing them.
+        "2019<br />2012 Rom",
+        "2019<br>2012 Rom",
+        "Doha 2019<sup>1</sup>",
+        "Doha 2019<sup>1234</sup>",  # footnote markers are dropped
+        "Doha 2019{{FN|1}}",
+        "<small>1</small>2019 Doha",
+        "{{nowrap|Rom {{0|000}}2019}}",
+        "[[Datei:Flagge 1999.svg|1800px]] Rom 2019",
+    ],
+)
+def test_medal_year_not_confused_by_entities_or_distances(year_place):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert parse.extract_medal_years(value) == [2019]
+    assert parse.extract_implausible_medal_years(value) == []
+
+
+@pytest.mark.parametrize(
+    ("year_place", "expected"),
+    [
+        ("Rom 2105", 2105),
+        ("400 m Rom 2105", 2105),  # the distance is never a candidate
+        ("3000 m Hindernis Rom 2105", 2105),
+        ('<span style="color:#808080">Rom</span> 2105', 2105),
+        ("Rom 205 2105", 2105),  # only 4-digit numbers are reported
+        ("2105<br />20190", 2105),  # the tag separates the two numbers
+        # The ref's 2015 must not hide the typo as a plausible year.
+        ("2105 Doha{{#tag:ref|Ergebnisliste, abgerufen am 2. März 2015}}", 2105),
+        ("2105 Doha{{Ref|abgerufen 2015}}", 2105),
+        ("2105 Doha{{FN|2015}}", 2105),
+    ],
+)
+def test_implausible_medal_year_candidate(year_place, expected):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|Weitsprung}}}}"
+    assert parse.extract_medal_years(value) == []
+    assert parse.extract_implausible_medal_years(value) == [expected]
+
+
+def test_medal_year_after_short_count_is_used():
+    # Real entry (Harald Schmid): a count prefix before the years.
+    value = "{{Medaillen Sommersport|Gold|12-mal:<br />1977, 1978, 1980|400 m Hürden}}"
+    assert parse.extract_medal_years(value) == [1977]
+    assert parse.extract_implausible_medal_years(value) == []
+
+
+def test_extract_implausible_medal_years_mixed_entries():
+    value = (
+        "{{Medaillen Sommersport|Gold|2105 Doha|100 m|Silber|2009 Berlin|200 m"
+        "|Bronze|Rom 1799|400 m|Silber|Rom 205|200 m|Gold|Winnipeg|800 m}}"
+    )
+    assert parse.extract_medal_years(value) == [2009]
+    assert parse.extract_implausible_medal_years(value) == [2105, 1799]
 
 
 def test_extract_medal_years_huge_digit_param_name_does_not_crash():
