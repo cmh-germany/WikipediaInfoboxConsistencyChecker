@@ -1185,6 +1185,63 @@ def test_several_implausible_medal_years_in_one_finding():
 
 
 @pytest.mark.parametrize(
+    "tail,expected",
+    [
+        ("|Gold|Rom 1987", "Medal entry 'Gold | Rom 1987' has no discipline"),
+        ("|Gold", "Medal entry 'Gold' has no year/place and no discipline"),
+        ("|Gold|Rom 1987|", "Medal entry 'Gold | Rom 1987' has no discipline"),
+        ("|Gold||100 m", "Medal entry 'Gold | 100 m' has no year/place"),
+        (
+            "|Gold|[[Leichtathletik-Team-Europameisterschaft 2010|2010 Bergen]]| ",
+            "Medal entry 'Gold | 2010 Bergen' has no discipline",
+        ),
+    ],
+)
+def test_incomplete_medal_entry_is_flagged(tail, expected):
+    # Issue #25: a truncated or partly empty medal entry used to be
+    # silently dropped.
+    params = {
+        "medaillen": "{{Medaillen Sommersport|Wo=EM|Silber|2009 Berlin|200 m"
+        + tail
+        + "}}"
+    }
+    findings = check(params)
+    assert finding_ids(findings) == {"medal_entry_incomplete"}
+    finding = finding_by_id(findings, "medal_entry_incomplete")
+    assert finding.severity == "medium"
+    assert finding.params == ["medaillen"]
+    assert finding.message == (f"{expected} (expected color, year/place, discipline).")
+
+
+def test_several_incomplete_medal_entries_in_one_finding():
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Olympia|Gold|2008 Peking|100 m|Silber}}\n"
+            "{{Medaillen Sommersport|Wo=WM|Bronze|Rom 1987}}"
+        )
+    }
+    findings = check(params)
+    assert [f.rule_id for f in findings] == ["medal_entry_incomplete"]
+    assert findings[0].message == (
+        "2 medal entries are incomplete: 'Silber' has no year/place and no "
+        "discipline; 'Bronze | Rom 1987' has no discipline "
+        "(expected color, year/place, discipline)."
+    )
+
+
+@pytest.mark.parametrize(
+    "medaillen",
+    [
+        "{{Medaillen Sommersport|Wo=EM|Gold|2009 Berlin|200 m|}}",
+        "{{Medaillen Sommersport|Kopf=Für {{GDR}}|Wo=EM|Gold|1980 Rom|100 m}}",
+        "{{Medaillen Sommersport|Wo=EM|Platz 5|1975 Kattowitz|6,25 m}}",
+    ],
+)
+def test_complete_medal_entries_not_flagged(medaillen):
+    assert "medal_entry_incomplete" not in finding_ids(check({"medaillen": medaillen}))
+
+
+@pytest.mark.parametrize(
     "year_place",
     [
         "1800 Testort",

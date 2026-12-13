@@ -119,12 +119,14 @@ def extract_template_names(value):
     return [str(t.name).strip() for t in code.filter_templates()]
 
 
-def _iter_medal_entries(value):
-    """Yields (color_param, year_place_param, discipline_param) triples
-    for every entry across all {{Medaillen Sommersport|...}} calls in a
-    'medaillen' field value, per the template's documented copy-paste
-    pattern (positional args repeat in groups of 3, after a named
-    "Wo=" argument that is excluded here since it isn't positional)."""
+def _medal_param_groups(value: str) -> Iterator[list[Any]]:
+    """Yields the positional params of every {{Medaillen Sommersport|...}}
+    call in a 'medaillen' field value, in consecutive groups of 3 (color,
+    "Jahr Ort", discipline), per the template's documentation. The named
+    "Wo=" and "Kopf=" arguments aren't positional and so aren't included.
+    A call whose param count isn't a multiple of 3 ends in a shorter
+    group, which callers must handle (see _iter_medal_entries and
+    extract_incomplete_medal_entries)."""
     if not value:
         return
     code = mwparserfromhell.parse(value)
@@ -132,8 +134,37 @@ def _iter_medal_entries(value):
         if _normalize_template_name(tmpl.name) != "medaillen sommersport":
             continue
         positional = _positional_params(tmpl)
-        for i in range(0, len(positional) - 2, 3):
-            yield positional[i], positional[i + 1], positional[i + 2]
+        for i in range(0, len(positional), 3):
+            yield positional[i : i + 3]
+
+
+def _iter_medal_entries(value):
+    """Yields (color_param, year_place_param, discipline_param) triples
+    for every entry across all {{Medaillen Sommersport|...}} calls in a
+    'medaillen' field value. A shorter, truncated last group is skipped
+    here; extract_incomplete_medal_entries reports it instead."""
+    for group in _medal_param_groups(value):
+        if len(group) == 3:
+            yield group[0], group[1], group[2]
+
+
+def extract_incomplete_medal_entries(value: str) -> list[tuple[str, str, str]]:
+    """The medal entries that are only partly filled in, as (color,
+    year_place, discipline) texts with comments and surrounding
+    whitespace stripped; a missing or empty one is "". Per the
+    documentation of Vorlage:Medaillen Sommersport, every medal takes
+    exactly three values, all of them required, so a group with some but
+    not all of them is broken: a truncated last entry ("Gold | Rom 1987"
+    at the end of the call) or an empty one ("Gold | Rom 1987 | ").
+    Groups that are empty altogether, such as a stray trailing "|", are
+    not reported, since they don't hold a medal at all."""
+    entries: list[tuple[str, str, str]] = []
+    for group in _medal_param_groups(value):
+        texts = [_COMMENT_RE.sub("", str(param.value)).strip() for param in group]
+        texts += [""] * (3 - len(texts))
+        if any(texts) and not all(texts):
+            entries.append((texts[0], texts[1], texts[2]))
+    return entries
 
 
 # Medal years outside this window are typos (e.g. "2105" or "1023"),

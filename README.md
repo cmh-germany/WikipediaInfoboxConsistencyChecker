@@ -683,6 +683,7 @@ flagged:
 | `nation_code_wrong_case` | high | Nation code in the wrong letter case |
 | `career_end_before_medal` | medium | Career end before the most recent medal year |
 | `medal_year_implausible` | medium | Implausible medal year |
+| `medal_entry_incomplete` | medium | Incomplete medal entry |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |
@@ -989,6 +990,17 @@ documented there keeps working.
   `{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}`), so a year
   there can be picked up; link and label years that don't match are
   tracked in issue #138.
+* Each `{{Medaillen Sommersport|...}}` medal takes exactly three values
+  (color, year/place, discipline), as its documentation requires. An
+  entry with only some of them, e.g. a truncated last entry (`Gold |
+  Rom 1987` with no discipline) or an empty value (`Gold | Rom 1987 | `),
+  is reported as `medal_entry_incomplete`. A group that is empty
+  altogether (e.g. a stray trailing `|`) isn't. The values are counted
+  in order, so a value left out in the middle of a call shifts every
+  later medal by one and is usually reported at the call's last entry
+  instead of where it's missing. A truncated last entry is also left
+  out of the other medal rules, while an entry with an empty value
+  still counts for them. Only the `medaillen` field is checked.
 * `career_end_before_medal` compares `karriereende` with the most recent
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
@@ -1079,6 +1091,16 @@ in the sample, so `date_impossible` is covered by the tests only. The
 follow-up review fixes (narrowed-down years, more approximate forms,
 stricter numeric dates, leading ISO dates with trailing text) changed
 neither a parsed date nor a finding in the same sample.
+
+**`medal_entry_incomplete` (issue #25):** validated against the same
+1,473 cached articles, with 3,466 `{{Medaillen Sommersport}}` calls in
+their `medaillen` fields. All but one have a multiple of three values,
+and no call numbers its values with gaps. Two entries are reported,
+both genuinely incomplete: a truncated last entry (`Bronze | Medellín
+2010`) and an empty discipline (`Gold | 2010 Bergen | `). Legitimate
+forms such as `Kopf=`, a struck-through medal (`<s>Gold</s>`), a
+placing instead of a color (`Platz 5`) or a `|` inside a link aren't
+reported.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
