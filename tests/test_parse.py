@@ -367,6 +367,83 @@ def test_extract_medal_years_huge_digit_param_name_does_not_crash():
 
 
 @pytest.mark.parametrize(
+    "tail,expected",
+    [
+        # Truncated last entry: color and year/place only (issue #25,
+        # real example from Evangelina Thomas).
+        ("|Bronze|Medellín 2010", ("Bronze", "Medellín 2010", "")),
+        # Truncated last entry: color only.
+        ("|Silber", ("Silber", "", "")),
+        # Empty discipline (real example from Juri Borsakowski).
+        ("|Gold|Rom 1987| ", ("Gold", "Rom 1987", "")),
+        # A comment alone doesn't fill a value.
+        ("|Gold|Rom 1987|<!-- Disziplin -->", ("Gold", "Rom 1987", "")),
+        # Values without a color.
+        ("||Rom 1987|100 m", ("", "Rom 1987", "100 m")),
+    ],
+)
+def test_extract_incomplete_medal_entries(tail, expected):
+    value = "{{Medaillen Sommersport|Wo=Olympia|Gold|2008 Peking|100 m" + tail + "}}"
+    assert parse.extract_incomplete_medal_entries(value) == [expected]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "{{Medaillen Sommersport|Wo=Olympia|Gold|2008 Peking|100 m}}",
+        # A stray trailing "|" adds an empty group, not a medal.
+        "{{Medaillen Sommersport|Wo=Olympia|Gold|2008 Peking|100 m|}}",
+        "{{Medaillen Sommersport|Wo=Olympia|Gold|2008 Peking|100 m|||}}",
+        # Kopf= is named, not one of the positional values.
+        "{{Medaillen Sommersport|Kopf=Für {{GDR}}|Wo=Olympia|Gold|1980 Moskau|100 m}}",
+        # "|" inside a link or a nested template isn't a separator.
+        "{{Medaillen Sommersport|Wo=EM|Gold"
+        "|[[Leichtathletik-Europameisterschaften 2010|Barcelona 2010]]"
+        "|[[Leichtathletik-Europameisterschaften 2010/100 m|100 m]]}}",
+        "{{Medaillen Sommersport|Wo=EM|Platz 5"
+        "|{{POL|Leichtathletik-Halleneuropameisterschaften 1975|2=1975 Kattowitz}}"
+        "|6,25 m}}",
+        # A struck-through (stripped) medal still has all three values.
+        "{{Medaillen Sommersport|Wo=Olympia|<s>Gold</s>|<s>London 2012</s>"
+        "|<s>Hammerwurf</s>}}",
+        # Explicitly numbered values count like unnamed ones.
+        "{{Medaillen Sommersport|Wo=Olympia|1=Gold|2=2008 Peking|3=100 m}}",
+        # Comments around the values.
+        "{{Medaillen Sommersport|Wo=Olympia<!-- x -->\n| Gold <!-- a -->"
+        "| 2008 Peking\n| 100 m <!-- b -->\n}}",
+    ],
+)
+def test_extract_incomplete_medal_entries_legitimate_forms(value):
+    assert parse.extract_incomplete_medal_entries(value) == []
+
+
+def test_extract_incomplete_medal_entries_across_several_calls():
+    value = (
+        "{{Medaillen Sommersport|Wo=Olympia|Gold|2008 Peking|100 m|Silber}}\n"
+        "{{Medaillen Sommersport|Wo=WM|Gold|2009 Berlin|100 m}}\n"
+        "{{Medaillen Sommersport|Wo=EM|Bronze|Rom 1987}}"
+    )
+    assert parse.extract_incomplete_medal_entries(value) == [
+        ("Silber", "", ""),
+        ("Bronze", "Rom 1987", ""),
+    ]
+
+
+def test_extract_incomplete_medal_entries_real_bolt_none(bolt_params):
+    assert parse.extract_incomplete_medal_entries(bolt_params["medaillen"]) == []
+
+
+def test_truncated_medal_entry_still_skipped_by_medal_years():
+    # Unchanged since issue #25: the other medal rules still don't read
+    # a truncated last entry, it's reported as incomplete instead.
+    value = "{{Medaillen Sommersport|Wo=WM|Gold|2008 Peking|100 m|Silber|2012 London}}"
+    assert parse.extract_medal_years(value) == [2008]
+    counts = parse.medal_counts_by_category(value)["weltmeisterschaften"]
+    assert (counts["gold"], counts["silber"]) == (1, 0)
+
+
+@pytest.mark.parametrize(
     "label_a,label_b,expected_key",
     [
         ("Leichtathletik-EM", "Europameisterschaften", "europameisterschaften"),
