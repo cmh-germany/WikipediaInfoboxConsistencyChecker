@@ -1015,9 +1015,11 @@ documented there keeps working.
   `{{nowrap|–}}`, `–<!-- keine -->`, `–<ref>…</ref>`) counts as 0. So
   does a count with no visible text (empty, `&nbsp;`, the `{{0}}` spacer,
   a lone `<ref>`), as the `Medaillenspiegel` template itself shows an
-  empty count as 0 -- unless it holds a placeholder outside its refs (a
-  template like `{{?}}` or `{{k.A.}}`, or a comment like
-  `<!-- unbekannt -->`). A total that doesn't start with a number -- free
+  empty count as 0 -- unless it holds a known "unknown" marker outside its
+  refs: a `{{?}}`, `{{k.A.}}`/`{{kA}}` or `{{unbekannt}}` template, or a
+  comment saying `?`, `unbekannt`, `k. A.` or `n. b.`. Any other comment
+  (`<!-- Stand 2019 -->`) or invisible template (`{{nbsp}}`) still leaves
+  an empty count, i.e. 0. A total that doesn't start with a number -- free
   text like `viele`, or such a placeholder -- is reported as
   `medal_total_not_a_number` (low) and that color of that competition is
   left out of the `medal_count_mismatch` comparison, so a placeholder

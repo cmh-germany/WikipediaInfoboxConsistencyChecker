@@ -528,16 +528,29 @@ def _is_dash_only(text: str) -> bool:
     return has_dash
 
 
+# Known ways of saying "unknown" in a count with no visible text:
+# templates (compared lowercased, without spaces) and words in a comment.
+_UNKNOWN_TEMPLATES = frozenset({"?", "k.a.", "k.a", "ka", "unbekannt"})
+_UNKNOWN_COMMENT_RE = re.compile(
+    r"\?|\bunbekannt\b|\bk\.\s*a\b|\bn\.\s*b\b", re.IGNORECASE
+)
+
+
 def _has_placeholder(code: Any) -> bool:
-    """Whether a count without visible text still says something, outside
-    its <ref>s: a template like {{?}} or {{k.A.}} (other than the {{0}}
-    spacer and citation templates, see _HIDDEN_TEMPLATES) or a non-empty
-    comment ("<!-- unbekannt -->"). Such a count means "unknown", not 0,
-    while a lone <ref> is an empty count with a source."""
+    """Whether a count without visible text says "unknown", outside its
+    <ref>s: a template like {{?}} or {{k.A.}}, or a comment like
+    "<!-- unbekannt -->" (see _UNKNOWN_TEMPLATES, _UNKNOWN_COMMENT_RE).
+    Only these known markers count: any other comment ("<!-- Stand 2019
+    -->") or invisible template ({{nbsp}}) leaves an empty count, i.e. 0,
+    as does a lone <ref>, an empty count with a source."""
     code = _replace_each(code, _is_ref, lambda _node: "")
     return any(
-        not _is_hidden_template(tmpl.name) for tmpl in code.filter_templates()
-    ) or any(comment.contents.strip() for comment in code.filter_comments())
+        _normalize_template_name(tmpl.name).replace(" ", "") in _UNKNOWN_TEMPLATES
+        for tmpl in code.filter_templates()
+    ) or any(
+        _UNKNOWN_COMMENT_RE.search(str(comment.contents))
+        for comment in code.filter_comments()
+    )
 
 
 def _declared_total(value: Any) -> int | str:
