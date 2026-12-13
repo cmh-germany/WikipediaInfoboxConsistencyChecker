@@ -573,7 +573,22 @@ def test_medal_totals_by_category_huge_digit_run_does_not_crash():
         ("{{?}}", "{{?}}"),
         ("{{k.A.}}", "{{k.A.}}"),
         ("<!-- unbekannt -->", "<!-- unbekannt -->"),
-        ("–{{?}}", "–{{?}}"),
+        ("{{?}}<ref>Quelle</ref>", "{{?}}<ref>Quelle</ref>"),
+        ("<small><!-- unbekannt --></small>", "<small><!-- unbekannt --></small>"),
+        # Visible dashes alone mean 0, whatever surrounds them.
+        ("–{{?}}", 0),
+        ("–<!-- keine -->", 0),
+        ("{{nowrap|–}}", 0),
+        ("{{center|-}}", 0),
+        ("<small>-<ref>{{World Athletics|id=123}}</ref></small>", 0),
+        # A nested ref (with a template in it) is still just a source.
+        ("<small><ref>{{World Athletics|id=123}}</ref></small>", 0),
+        ("−", 0),
+        ("‒", 0),
+        ("‐", 0),
+        ("‑", 0),
+        ("―", 0),
+        ("- x", "- x"),
         # An empty value with a source is still empty.
         ("<ref>Quelle</ref>", 0),
         ("<ref>{{Internetquelle|url=x|titel=y}}</ref>", 0),

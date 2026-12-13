@@ -1119,6 +1119,17 @@ def test_medal_total_placeholder_with_matching_counts_is_only_low(silber):
         "<small>-</small>",
         "&nbsp;",
         "<ref>Quelle</ref>",
+        # Review 4 regressions: dash with comment/template around it,
+        # nested refs, and other Unicode dashes.
+        "–<!-- keine -->",
+        "{{nowrap|–}}",
+        "{{center|-}}",
+        "<small>-<ref>{{World Athletics|id=123}}</ref></small>",
+        "<small><ref>{{World Athletics|id=123}}</ref></small>",
+        "−",
+        "‒",
+        "‐",
+        "‑",
     ],
 )
 def test_medal_count_mismatch_empty_or_dash_counts_as_zero(silber):
