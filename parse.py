@@ -5,6 +5,7 @@ date values."""
 import calendar
 import re
 from collections import namedtuple
+from collections.abc import Iterator
 from datetime import date
 from typing import Any
 
@@ -648,23 +649,47 @@ def is_impossible_date(value: str, *, leading_only: bool = False) -> bool:
     parse_date turns into None just like an unrecognized format. Lets a
     rule tell a wrong date apart from one the tool merely can't read.
 
-    Looks at the visible text (plain_date_text), so a date inside a
-    <ref> ("2004<ref>Bericht vom 31. Juni 2005</ref>") doesn't count. A
-    leading numeric date is checked first, since parse_date would read a
-    later date instead ("31.02.2017 (Stand 1. Mai 2017)"); if it's valid,
-    the rest is still checked ("13.01.2017 (Stand 31. Februar 2017)").
-    With leading_only, only the date at the start counts, the part
-    parse_leading_date reads ("seit 2010 (ab 31. Februar 2013 ...)" is
-    fine)."""
+    Looks at every full date in the visible text (plain_date_text), so
+    an impossible date anywhere counts ("1. Mai 2017 (Stand 31. Februar
+    2017)", "2010 (Stand 31.02.2013)"), but one inside a <ref>
+    ("2004<ref>Bericht vom 31. Juni 2005</ref>") doesn't. With
+    leading_only, only the date at the start counts, the part
+    parse_leading_date reads ("2010 (ab 31. Februar 2013 ...)" is fine)."""
     text = plain_date_text(value)
+    if not leading_only:
+        return any(_is_impossible(parts) for parts in _written_full_dates(text))
     if (leading := _leading_numeric_date(text)) is not None:
-        parts, rest = leading
-        if _is_impossible(parts):
-            return True
-        return not leading_only and is_impossible_date(rest)
-    if leading_only:
-        text = leading_date_text(text) or ""
-    return _is_impossible(_parse_date_unchecked(text))
+        return _is_impossible(leading[0])
+    return _is_impossible(_parse_date_unchecked(leading_date_text(text) or ""))
+
+
+# Full dates anywhere in a text, for _written_full_dates.
+_ANY_ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?![\d-])")
+_ANY_NUMERIC_DATE_RE = re.compile(
+    r"(?<![\d.])(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?!\d)"
+)
+
+
+def _written_full_dates(text: str) -> Iterator[DateParts]:
+    """Every full date (with a day) written in text, in any format
+    parse_date knows or numeric ("13.01.2017"), as written, without the
+    calendar check."""
+    for m in _DATUM_TEMPLATE_RE.finditer(text):
+        inner = [p.strip() for p in m.group(1).split("|")]
+        nums = [p for p in inner if re.fullmatch(r"\d{1,4}", p)]
+        if len(nums) >= 3:
+            day, month, year = (int(n) for n in nums[:3])
+            yield DateParts(year, month, day)
+    for m in _ANY_ISO_DATE_RE.finditer(text):
+        year, month, day = (int(x) for x in m.groups())
+        yield DateParts(year, month, day)
+    for m in _ANY_NUMERIC_DATE_RE.finditer(text):
+        day, month, year = (int(x) for x in m.groups())
+        yield DateParts(year, month, day)
+    for m in _GERMAN_DATE_RE.finditer(text):
+        day_str, month_str, year_str = m.groups()
+        if german_month := MONTHS.get(month_str.lower()):
+            yield DateParts(int(year_str), german_month, int(day_str))
 
 
 _WIKILINK_RE = re.compile(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")
