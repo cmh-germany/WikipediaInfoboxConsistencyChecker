@@ -1130,11 +1130,29 @@ def test_medal_total_placeholder_with_matching_counts_is_only_low(silber):
         "‒",
         "‐",
         "‑",
+        # Review 5 regressions: not an "unknown" marker.
+        "<!-- Stand 2019 -->",
+        "<!-- bitte aktualisieren -->",
+        "{{nbsp}}",
+        "{{–}}",
     ],
 )
 def test_medal_count_mismatch_empty_or_dash_counts_as_zero(silber):
     spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|2|{silber}|0}}}}"
     assert _medal_mismatch_messages(spiegel) == []
+    assert _not_a_number_findings(spiegel) == []
+
+
+@pytest.mark.parametrize(
+    "gold",
+    ["<!-- Stand 2019 -->", "<!-- bitte aktualisieren -->", "{{nbsp}}", "{{–}}"],
+)
+def test_medal_count_mismatch_empty_count_without_marker_is_compared(gold):
+    # Review 5: such a count is an empty 0, compared like any other.
+    spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|{gold}|0|0}}}}"
+    messages = _medal_mismatch_messages(spiegel)
+    assert len(messages) == 1
+    assert "gold 2 vs. 0" in messages[0]
     assert _not_a_number_findings(spiegel) == []
 
 

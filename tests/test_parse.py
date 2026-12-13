@@ -576,6 +576,19 @@ def test_medal_totals_by_category_huge_digit_run_does_not_crash():
         ("{{?}}<ref>Quelle</ref>", "{{?}}<ref>Quelle</ref>"),
         ("<small><!-- unbekannt --></small>", "<small><!-- unbekannt --></small>"),
         # Visible dashes alone mean 0, whatever surrounds them.
+        ("{{kA}}", "{{kA}}"),
+        ("{{k. A.}}", "{{k. A.}}"),
+        ("{{Unbekannt}}", "{{Unbekannt}}"),
+        ("<!-- ? -->", "<!-- ? -->"),
+        ("<!-- Anzahl unbekannt -->", "<!-- Anzahl unbekannt -->"),
+        ("<!-- k. A. -->", "<!-- k. A. -->"),
+        ("<!-- n.b. -->", "<!-- n.b. -->"),
+        # Review 5 regressions: other comments and invisible templates
+        # are no "unknown" marker, so the count stays empty, i.e. 0.
+        ("<!-- Stand 2019 -->", 0),
+        ("<!-- bitte aktualisieren -->", 0),
+        ("{{nbsp}}", 0),
+        ("{{–}}", 0),
         ("–{{?}}", 0),
         ("–<!-- keine -->", 0),
         ("{{nowrap|–}}", 0),
