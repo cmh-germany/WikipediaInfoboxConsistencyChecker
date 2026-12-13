@@ -463,57 +463,82 @@ def _leading_int(text: str) -> int | None:
         return None
 
 
-# What a 'Medaillenspiegel' count may say instead of "0". The template
-# itself renders an empty count as 0; a dash is the usual hand-written
-# way of saying "none".
-_ZERO_COUNT_DASHES = frozenset({"-", "–", "—"})
+# What a 'Medaillenspiegel' count may show instead of "0" (besides
+# nothing at all, which the template itself renders as 0): dashes, the
+# usual hand-written way of saying "none", and whitespace like &nbsp;.
+_ZERO_COUNT_CHARS = " \t\n\xa0-–—"
+_STRUCK_OUT_TAGS = frozenset({"s", "del", "strike"})
 _MAX_SHOWN_TOTAL_LENGTH = 60
 
 
-def _is_zero_count(code: Any) -> bool:
-    """Whether a count's raw wikitext says "none": empty, a dash, or only
-    the {{0}} spacer. Judged on the raw wikitext, not the visible text,
-    since e.g. "{{?}}", "{{k.A.}}" or a lone comment or <ref> render to
-    no visible text either, yet mean "unknown" rather than 0."""
-    without_spacers = "".join(
-        str(node)
-        for node in code.nodes
-        if not (
-            isinstance(node, mwparserfromhell.nodes.Template)
-            and _normalize_template_name(node.name) == "0"
-        )
-    ).strip()
-    return not without_spacers or without_spacers in _ZERO_COUNT_DASHES
+def _formatnum_number(node: Any) -> str | None:
+    """N for a {{formatnum:N}} node, else None. The number is part of
+    the parser function's name, not an argument, so _plain_text would
+    otherwise render it to nothing."""
+    if not isinstance(node, mwparserfromhell.nodes.Template):
+        return None
+    name, sep, number = str(node.name).partition(":")
+    return number if sep and name.strip().lower() == "formatnum" else None
 
 
-def _expand_formatnum(code: Any) -> Any:
-    """A copy of code with each {{formatnum:N}} replaced by N. The
-    number is part of the parser function's name, not an argument, so
-    _plain_text would otherwise render it to nothing."""
-    code = mwparserfromhell.parse(str(code))
-    for tmpl in list(code.filter_templates(recursive=False)):
-        name, sep, number = str(tmpl.name).partition(":")
-        if sep and name.strip().lower() == "formatnum":
-            code.replace(tmpl, number)
+def _is_struck_out(node: Any) -> bool:
+    return (
+        isinstance(node, mwparserfromhell.nodes.Tag)
+        and str(node.tag).strip().lower() in _STRUCK_OUT_TAGS
+    )
+
+
+def _count_code(value: Any) -> Any:
+    """A copy of a count's wikitext as a reader sees the number: each
+    {{formatnum:N}} replaced by N and struck-out text (<s>, <del>,
+    <strike>, i.e. an outdated count like "<s>2</s> 3") dropped, at any
+    nesting depth. One node at a time, since replacing a node also
+    replaces whatever is nested in it."""
+    code = mwparserfromhell.parse(str(value))
+    while node := next(
+        (
+            n
+            for n in code.filter(recursive=True)
+            if _is_struck_out(n) or _formatnum_number(n) is not None
+        ),
+        None,
+    ):
+        code.replace(node, _formatnum_number(node) or "")
     return code
+
+
+def _has_placeholder(code: Any) -> bool:
+    """Whether a count without visible text still says something, outside
+    its <ref>s: a template like {{?}} or {{k.A.}} (other than the {{0}}
+    spacer and citation templates, see _HIDDEN_TEMPLATES) or a non-empty
+    comment ("<!-- unbekannt -->"). Such a count means "unknown", not 0."""
+    code = mwparserfromhell.parse(str(code))
+    for ref in list(code.filter_tags(recursive=False)):
+        if str(ref.tag).strip().lower() == "ref":
+            code.remove(ref)
+    return any(
+        not _is_hidden_template(tmpl.name) for tmpl in code.filter_templates()
+    ) or any(comment.contents.strip() for comment in code.filter_comments())
 
 
 def _declared_total(value: Any) -> int | str:
     """Reads one Gold/Silber/Bronze count of a {{Medaillenspiegel}} call.
 
-    The number is read from the text a reader sees (see _plain_text), so
-    a ref, comment, link, <small> or {{formatnum:}} around it doesn't
-    matter. Only a whole number at the start counts; text after it is
-    ignored ("3 (+1)", "3*"), as an annotation of that number. Empty, a
-    dash or the {{0}} spacer mean 0 (see _is_zero_count). Anything else
-    ("viele", "{{?}}", a lone comment, a digit run too long for int())
-    is returned as its raw wikitext, shortened, so a caller can say the
+    The number is read from the text a reader sees (see _plain_text and
+    _count_code), so a ref, comment, link, <small>, {{formatnum:}} or an
+    HTML entity around it doesn't matter. Only a whole number at the
+    start counts; text after it is ignored ("3 (+1)", "3*"), as an
+    annotation of that number. No visible text or only dashes mean 0,
+    unless the count holds a placeholder (see _has_placeholder).
+    Anything else ("viele", "{{?}}", a digit run too long for int()) is
+    returned as its raw wikitext, shortened, so a caller can say the
     total isn't a number instead of treating it as 0 (issue #27)."""
-    if _is_zero_count(value):
-        return 0
-    text = _plain_text(_expand_formatnum(value)).strip()
+    code = _count_code(value)
+    text = _plain_text(code).strip()
     if (number := _leading_int(text)) is not None:
         return number
+    if not text.strip(_ZERO_COUNT_CHARS) and not _has_placeholder(code):
+        return 0
     raw = str(value).strip()
     if len(raw) > _MAX_SHOWN_TOTAL_LENGTH:
         return raw[:_MAX_SHOWN_TOTAL_LENGTH] + "…"
