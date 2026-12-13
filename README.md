@@ -719,9 +719,12 @@ approximate date (`um 1914`, `ca.1990`, `Sommer 2012`, `nach 2010`, `vor
 (`13.01.2017`). Each may be followed by a note or punctuation
 (`13.01.2017.`, `13.01.2017, Halle`, `um 1914 (laut Quelle)`), but not by
 a second date or a placeholder (`1.1.1990 oder 2.2.1991`, `Sommer 2012
-oder 2013`, `1990er ?`), which is reported. All of these checks look at
-the visible text, so a date inside a `<ref>`, a comment or HTML tags
-around the value don't count. For `nationalkader`, which the infobox
+oder 2013`, `1990er ?`), which is reported. An approximate date may also
+be a span (`um 1914–1918`) and its note, if in parentheses, may name
+years (`ca. 1990 (laut Quelle 1992)`), but still no placeholder. All of
+these checks look at the visible text, so a date inside a `<ref>` or a
+comment (also nested, e.g. `<small><ref>...</ref></small>`) and HTML
+tags around the value don't count. For `nationalkader`, which the infobox
 shows as "seit <value>", only its leading date counts, as for every rule
 reading it: anything after it (`01.05.2010 {{GER}}`, `2010 (ab 31.
 Februar 2013 ...)`) is context.

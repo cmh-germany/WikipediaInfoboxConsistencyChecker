@@ -410,9 +410,13 @@ _APPROXIMATE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 _DECADE_RE = re.compile(r"\d{3}0er(?:\s+Jahren?)?\b", re.IGNORECASE)
-# The second year of a season after an approximate prefix ("Winter
-# 2011/12"), which belongs to the date rather than being a second one.
-_SEASON_SUFFIX_RE = re.compile(r"\s*/\s*\d{1,4}(?!\d)")
+# The end of a season or span after an approximate date ("Winter
+# 2011/12", "um 1914–1918"), which belongs to the date rather than being
+# a second one.
+_SPAN_END_RE = re.compile(r"\s*[/–-]\s*\d{1,4}(?!\d)")
+# A note in parentheses, which may name years ("ca. 1990 (laut Quelle
+# 1992)") since it's clearly an aside to the approximate date.
+_PARENTHESISED_NOTE_RE = re.compile(r"\s*\([^()]*\)\s*")
 
 
 def _is_readable_date(field_name: str, value: str) -> bool:
@@ -439,9 +443,12 @@ def _read_date(field_name: str, text: str) -> bool:
 
 def _is_approximate_date(text: str, *, leading_only: bool) -> bool:
     """Whether text (already plain_date_text) is an approximate date: a
-    prefix like "um" or "Sommer" followed by a readable date, then
-    nothing but a plain note (parse.is_plain_note), unless leading_only.
-    "Sommer 2012 oder 2013" or "nach 2010 ? unbekannt" don't count."""
+    prefix like "um" or "Sommer" followed by a readable date or span
+    ("um 1914–1918"), then nothing but a plain note
+    (parse.is_plain_note) or a note in parentheses, which may name years
+    but no placeholder ("ca. 1990 (laut Quelle 1992)"); anything goes
+    with leading_only. "Sommer 2012 oder 2013" or "nach 2010 ?
+    unbekannt" don't count."""
     if not (prefix := _APPROXIMATE_PREFIX_RE.match(text)):
         return False
     rest = text[prefix.end() :]
@@ -449,9 +456,15 @@ def _is_approximate_date(text: str, *, leading_only: bool) -> bool:
     if date_text is None or parse_date(date_text) is None:
         return False
     after = rest[len(date_text) :]
-    if season := _SEASON_SUFFIX_RE.match(after):
-        after = after[season.end() :]
-    return leading_only or is_plain_note(after)
+    if span_end := _SPAN_END_RE.match(after):
+        after = after[span_end.end() :]
+    if leading_only or is_plain_note(after):
+        return True
+    # Digits are fine in a parenthesised note; "?" and placeholder words
+    # still aren't, which is_plain_note checks once the digits are gone.
+    return _PARENTHESISED_NOTE_RE.fullmatch(after) is not None and is_plain_note(
+        re.sub(r"\d", "", after)
+    )
 
 
 def _is_decade(text: str, *, leading_only: bool) -> bool:
