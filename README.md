@@ -928,7 +928,11 @@ documented there keeps working.
   unrecognized values, placeholders like `?` included, are. Dates that
   don't exist in the calendar, such as `2020-13-45`, `31. Februar 1995`,
   `29. Februar 2023` or `31.02.2017`, are not read as a (bogus) date but
-  reported as `date_impossible`.
+  reported as `date_impossible`. The date rules themselves still read
+  the raw value, including `<ref>`s and markup, so a value like
+  `1990<ref>Bericht vom 31. Juni 2005</ref>` is skipped by them without
+  any finding, although its visible text is a valid year (see
+  [issue #141](https://github.com/cmh-germany/WikipediaInfoboxConsistencyChecker/issues/141)).
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
