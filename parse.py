@@ -610,16 +610,27 @@ def plain_date_text(value: str) -> str:
     return " ".join(_HTML_TAG_RE.sub(" ", _text_without_refs(value)).split())
 
 
-_PLACEHOLDER_WORD_RE = re.compile(r"unbekannt|k\.\s*A\.", re.IGNORECASE)
+# Placeholders for an unknown value: "unbekannt"/"unbek.", "k. A."/"k.A"
+# (keine Angabe), "n. b." (nicht bekannt).
+_PLACEHOLDER_WORD_RE = re.compile(
+    r"unbekannt|unbek\.|\bk\.\s*A\b|\bn\.\s*b\.", re.IGNORECASE
+)
+# A note that is only a dash ("–", " / -"), the usual "no value" mark.
+_DASH_ONLY_RE = re.compile(r"[\s.,;:/()\[\]]*[-–—]+[\s.,;:/()\[\]]*")
 
 
 def is_plain_note(text: str) -> bool:
     """Whether text, following a date, is just a note or punctuation
     ("", ".", ", Halle", "(Stand)") rather than a second date or a
-    placeholder ("oder 2.2.1991", "? unbekannt", "(Stand 2018)"): it
-    contains no digits, no "?" and no "unbekannt"/"k. A.". A date
-    followed by such a note is still just that date."""
-    return re.search(r"[\d?]", text) is None and not _PLACEHOLDER_WORD_RE.search(text)
+    placeholder ("oder 2.2.1991", "? unbekannt", "(Stand 2018)", "/
+    k.A", "–"): it contains no digits, no "?" and no placeholder word,
+    and isn't just a dash. A date followed by such a note is still just
+    that date."""
+    return (
+        re.search(r"[\d?]", text) is None
+        and not _PLACEHOLDER_WORD_RE.search(text)
+        and not _DASH_ONLY_RE.fullmatch(text)
+    )
 
 
 def _leading_numeric_date(text: str) -> tuple[DateParts, str] | None:
