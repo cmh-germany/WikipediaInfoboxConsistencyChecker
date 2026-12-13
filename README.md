@@ -1000,7 +1000,11 @@ documented there keeps working.
   if the template doesn't display them (e.g. the link target in
   `{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}`), so a year
   there can be picked up; link and label years that don't match are
-  tracked in issue #138.
+  tracked in issue #138. The same applies to `Medaillenspiegel` totals:
+  a formatting template's color or sort-key argument comes before the
+  number (`{{Farbe|grau|3}}`), so such a total is reported as
+  `medal_total_not_a_number`, or that argument is read as the count
+  (`{{SortKey|99|–}}` as 99).
 * Each `{{Medaillen Sommersport|...}}` medal takes exactly three values
   (color, year/place, discipline), as its documentation requires. An
   entry with only some of them, e.g. a truncated last entry (`Gold |
