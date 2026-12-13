@@ -96,6 +96,7 @@ RULE_TITLES = {
     "nation_code_wrong_case": "Nation code in the wrong letter case",
     "discipline_link_unknown": "Unknown discipline link",
     "medal_count_mismatch": "Medal count mismatch",
+    "medal_total_not_a_number": "Medal total is not a number",
     "medal_year_implausible": "Implausible medal year",
     "medal_entry_incomplete": "Incomplete medal entry",
     "medal_before_birth": "Medal year before birth",
@@ -957,6 +958,9 @@ def check_discipline_link(ctx):
     return []
 
 
+_MEDAL_COLORS = ("gold", "silber", "bronze")
+
+
 def check_medal_count_mismatch(ctx):
     """Cross-checks the individual medal entries in 'medaillen' against
     the declared totals in 'Medaillenspiegel', competition by
@@ -979,7 +983,10 @@ def check_medal_count_mismatch(ctx):
     Once a competition is confirmed present on both sides, a per-color
     count mismatch is a much stronger signal than the old grand-total
     check (it can no longer be explained away by differing competition
-    tiers), so this is kept at high rather than medium confidence."""
+    tiers), so this is kept at high rather than medium confidence. A
+    declared total that isn't a number is left out of the comparison
+    (medal_total_not_a_number reports it instead), so a placeholder like
+    "{{?}}" never poses as a declared 0 (issue #27)."""
     medaillen = ctx.get("medaillen")
     spiegel = ctx.get("Medaillenspiegel")
     if not medaillen or not spiegel:
@@ -992,8 +999,9 @@ def check_medal_count_mismatch(ctx):
         declared_entry = declared[key]
         diffs = [
             f"{color} {actual_entry[color]} vs. {declared_entry[color]}"
-            for color in ("gold", "silber", "bronze")
-            if actual_entry[color] != declared_entry[color]
+            for color in _MEDAL_COLORS
+            if isinstance(declared_entry[color], int)
+            and actual_entry[color] != declared_entry[color]
         ]
         if not diffs:
             continue
@@ -1007,6 +1015,33 @@ def check_medal_count_mismatch(ctx):
                 params=["medaillen", "Medaillenspiegel"],
             )
         )
+    return findings
+
+
+def check_medal_total_not_a_number(ctx: Context) -> list[Finding]:
+    """Flags a Gold/Silber/Bronze total in 'Medaillenspiegel' that isn't
+    a number, e.g. "viele" or a placeholder like "{{?}}" (see
+    parse._declared_total for what still counts as a number or as 0).
+    Low, since it's usually a deliberate "unknown" rather than a
+    contradiction; medal_count_mismatch skips that color. One finding
+    per total, for every competition, whether 'medaillen' lists it or
+    not."""
+    findings = []
+    for entry in medal_totals_by_category(ctx.get("Medaillenspiegel")).values():
+        for color in _MEDAL_COLORS:
+            total = entry[color]
+            if not isinstance(total, str):
+                continue
+            findings.append(
+                Finding(
+                    "medal_total_not_a_number",
+                    LOW,
+                    f"{color.capitalize()} total '{total}' in "
+                    f"'{entry['label']}' is not a number.",
+                    params=["Medaillenspiegel"],
+                    note="It is left out of the medal count cross-check.",
+                )
+            )
     return findings
 
 
@@ -1224,6 +1259,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     ),
     check_discipline_link: frozenset({"discipline_link_unknown"}),
     check_medal_count_mismatch: frozenset({"medal_count_mismatch"}),
+    check_medal_total_not_a_number: frozenset({"medal_total_not_a_number"}),
     check_medal_year_implausible: frozenset({"medal_year_implausible"}),
     check_medal_entry_incomplete: frozenset({"medal_entry_incomplete"}),
     check_medal_year_before_birth: frozenset(

@@ -1188,9 +1188,9 @@ def test_medal_count_mismatch_huge_digit_run_does_not_crash():
     # Python 3.11+'s int() refuses digit runs beyond a fixed length
     # (sys.get_int_max_str_digits(), 4300 by default) and raises
     # ValueError instead of converting. A hostile or corrupted
-    # Medaillenspiegel gold count like this must be treated as
-    # unparseable (0), not crash run_all_checks -- and since it no
-    # longer matches the single medal actually listed, it's flagged.
+    # Medaillenspiegel gold count like this must be treated as not a
+    # number, not crash run_all_checks -- it's reported as such and left
+    # out of the count comparison.
     params = {
         "medaillen": (
             "{{Medaillen Sommersport|Wo=Weltmeisterschaften|Gold|2019 Doha|100 m}}"
@@ -1200,7 +1200,175 @@ def test_medal_count_mismatch_huge_digit_run_does_not_crash():
         ),
     }
     findings = check(params)
-    assert "medal_count_mismatch" in finding_ids(findings)
+    assert "medal_total_not_a_number" in finding_ids(findings)
+    assert "medal_count_mismatch" not in finding_ids(findings)
+
+
+def _medal_findings(spiegel, rule_id):
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Weltmeisterschaften"
+            "|Gold|2019 Doha|100 m|Gold|2021 Berlin|100 m}}"
+        ),
+        "Medaillenspiegel": spiegel,
+    }
+    return [f for f in check(params) if f.rule_id == rule_id]
+
+
+def _medal_mismatch_messages(spiegel):
+    return [f.message for f in _medal_findings(spiegel, "medal_count_mismatch")]
+
+
+def _not_a_number_findings(spiegel):
+    return _medal_findings(spiegel, "medal_total_not_a_number")
+
+
+def test_medal_count_mismatch_plain_number_message_unchanged():
+    messages = _medal_mismatch_messages(
+        "{{Medaillenspiegel|Weltmeisterschaften|3|0|0}}"
+    )
+    assert messages == [
+        "'Weltmeisterschaften': medal count mismatch between 'medaillen' and "
+        "'Medaillenspiegel' (gold 2 vs. 3, individual medals listed vs. "
+        "declared total)."
+    ]
+
+
+def test_medal_total_not_a_number_free_text():
+    # Regression test for #27: used to give a high mismatch "gold 2 vs. 0".
+    spiegel = "{{Medaillenspiegel|Weltmeisterschaften|viele|0|0}}"
+    findings = _not_a_number_findings(spiegel)
+    assert [(f.severity, f.message, f.params) for f in findings] == [
+        (
+            rules.LOW,
+            "Gold total 'viele' in 'Weltmeisterschaften' is not a number.",
+            ["Medaillenspiegel"],
+        )
+    ]
+    assert _medal_mismatch_messages(spiegel) == []
+
+
+def test_medal_total_not_a_number_other_colors_still_compared():
+    spiegel = "{{Medaillenspiegel|Weltmeisterschaften|viele|1|0}}"
+    assert len(_not_a_number_findings(spiegel)) == 1
+    messages = _medal_mismatch_messages(spiegel)
+    assert len(messages) == 1
+    assert "silber 0 vs. 1" in messages[0]
+    assert "gold" not in messages[0]
+
+
+def test_medal_total_not_a_number_without_medaillen():
+    # Reported for every competition, even one 'medaillen' doesn't list.
+    findings = check(
+        {"Medaillenspiegel": "{{Medaillenspiegel|Olympische Spiele|1|{{?}}|0}}"}
+    )
+    assert [f.message for f in findings if f.rule_id == "medal_total_not_a_number"] == [
+        "Silber total '{{?}}' in 'Olympische Spiele' is not a number."
+    ]
+
+
+def test_medal_total_not_a_number_plain_numbers_not_flagged(bolt_params):
+    assert "medal_total_not_a_number" not in finding_ids(check(bolt_params))
+
+
+@pytest.mark.parametrize(
+    "gold",
+    [
+        "2<ref>Quelle</ref>",
+        "2<!-- Stand 2021 -->",
+        "<small>2</small>",
+        "[[Leichtathletik-Weltmeisterschaften|2]]",
+        "{{formatnum:2}}",
+        # Regression: an annotated matching total isn't a mismatch.
+        "2 (+1)",
+        "2*",
+        "2<small>(+1 Staffel)</small>",
+        # Review regressions: nested formatnum, struck-out old count.
+        "<small>{{formatnum:2}}</small>",
+        "<s>1</s> 2",
+        "<del>3</del>2",
+    ],
+)
+def test_medal_count_mismatch_number_in_markup_matches(gold):
+    spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|{gold}|0|0}}}}"
+    assert _medal_mismatch_messages(spiegel) == []
+    assert _not_a_number_findings(spiegel) == []
+
+
+def test_medal_count_mismatch_annotated_total_mismatch_is_numeric():
+    messages = _medal_mismatch_messages(
+        "{{Medaillenspiegel|Weltmeisterschaften|3 (+1)|0|0}}"
+    )
+    assert len(messages) == 1
+    assert "gold 2 vs. 3," in messages[0]
+    assert "not a number" not in messages[0]
+
+
+@pytest.mark.parametrize("silber", ["{{?}}", "{{k.A.}}", "<!-- unbekannt -->"])
+def test_medal_total_placeholder_with_matching_counts_is_only_low(silber):
+    # Review regression: a placeholder used to give a HIGH mismatch even
+    # though every numeric count matches.
+    spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|2|{silber}|0}}}}"
+    assert _medal_mismatch_messages(spiegel) == []
+    findings = _not_a_number_findings(spiegel)
+    assert [(f.severity, f.message) for f in findings] == [
+        (
+            rules.LOW,
+            f"Silber total '{silber}' in 'Weltmeisterschaften' is not a number.",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "silber",
+    [
+        "",
+        "-",
+        "–",
+        "{{0}}",
+        # Review regressions: dashes and blanks in markup or entities.
+        "&ndash;",
+        "&mdash;",
+        "–<ref>Quelle</ref>",
+        "''–''",
+        "<small>-</small>",
+        "&nbsp;",
+        "<ref>Quelle</ref>",
+        # Review 4 regressions: dash with comment/template around it,
+        # nested refs, and other Unicode dashes.
+        "–<!-- keine -->",
+        "{{nowrap|–}}",
+        "{{center|-}}",
+        "<small>-<ref>{{World Athletics|id=123}}</ref></small>",
+        "<small><ref>{{World Athletics|id=123}}</ref></small>",
+        "−",
+        "‒",
+        "‐",
+        "‑",
+        # Review 5 regressions: not an "unknown" marker.
+        "<!-- Stand 2019 -->",
+        "<!-- bitte aktualisieren -->",
+        "{{nbsp}}",
+        "{{–}}",
+    ],
+)
+def test_medal_count_mismatch_empty_or_dash_counts_as_zero(silber):
+    spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|2|{silber}|0}}}}"
+    assert _medal_mismatch_messages(spiegel) == []
+    assert _not_a_number_findings(spiegel) == []
+
+
+@pytest.mark.parametrize(
+    "gold",
+    ["<!-- Stand 2019 -->", "<!-- bitte aktualisieren -->", "{{nbsp}}", "{{–}}"],
+)
+def test_medal_count_mismatch_empty_count_without_marker_is_compared(gold):
+    # Review 5: such a count is an empty 0, compared like any other.
+    spiegel = f"{{{{Medaillenspiegel|Weltmeisterschaften|{gold}|0|0}}}}"
+    messages = _medal_mismatch_messages(spiegel)
+    assert len(messages) == 1
+    assert "gold 2 vs. 0" in messages[0]
+    assert _not_a_number_findings(spiegel) == []
 
 
 def test_medal_counts_real_bolt_consistent_no_mismatch(bolt_params):

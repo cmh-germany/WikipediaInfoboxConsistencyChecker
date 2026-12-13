@@ -691,6 +691,7 @@ flagged:
 | `national_squad_implausibly_young` | low | Implausibly young national squad start |
 | `date_unparseable` | low | Date that could not be interpreted |
 | `medal_implausibly_young` | low | Implausibly young age at first medal |
+| `medal_total_not_a_number` | low | Medal total is not a number |
 | `caption_without_image` | low | Image caption given without an image |
 | `status_code_spelled_out` | low | Status code spelled out instead of abbreviated |
 | `height_not_numeric` / `weight_not_numeric` | low | Height/weight is not a plain number |
@@ -996,7 +997,11 @@ documented there keeps working.
   if the template doesn't display them (e.g. the link target in
   `{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}`), so a year
   there can be picked up; link and label years that don't match are
-  tracked in issue #138.
+  tracked in issue #138. The same applies to `Medaillenspiegel` totals:
+  a formatting template's color or sort-key argument comes before the
+  number (`{{Farbe|grau|3}}`), so such a total is reported as
+  `medal_total_not_a_number`, or that argument is read as the count
+  (`{{SortKey|99|–}}` as 99).
 * Each `{{Medaillen Sommersport|...}}` medal takes exactly three values
   (color, year/place, discipline), as its documentation requires. An
   entry with only some of them, e.g. a truncated last entry (`Gold |
@@ -1032,7 +1037,26 @@ documented there keeps working.
   junior/youth/indoor/university-level results that were never meant to be
   in the summary table. Only competitions confirmed on both sides are
   compared, so a remaining count mismatch is a much stronger signal than
-  before and is kept at high severity.
+  before and is kept at high severity. A declared total is read from the
+  text a reader sees, so a `<ref>`, comment, link, `<small>`, HTML entity
+  or `{{formatnum:...}}` (at any depth) around the number doesn't matter,
+  and struck-out text (`<s>2</s> 3`, also `<del>`/`<strike>`) is ignored.
+  Only the whole number at the start is used; an annotation after it
+  (`3 (+1)`, `3*`) is ignored. A count whose visible text is only dashes
+  (any Unicode dash or `−`, e.g. `-`, `–`, `&ndash;`, `''–''`,
+  `{{nowrap|–}}`, `–<!-- keine -->`, `–<ref>…</ref>`) counts as 0. So
+  does a count with no visible text (empty, `&nbsp;`, the `{{0}}` spacer,
+  a lone `<ref>`), as the `Medaillenspiegel` template itself shows an
+  empty count as 0 -- unless it holds a known "unknown" marker outside its
+  refs: a `{{?}}`, `{{k.A.}}`/`{{kA}}` or `{{unbekannt}}` template, or a
+  comment saying `?` or one of the date checks' placeholder words
+  (`unbekannt`, `unbek.`, `k. A.`, `n. b.`). Any other comment
+  (`<!-- Stand 2019 -->`) or invisible template (`{{nbsp}}`) still leaves
+  an empty count, i.e. 0. A total that doesn't start with a number -- free
+  text like `viele`, or such a placeholder -- is reported as
+  `medal_total_not_a_number` (low) and that color of that competition is
+  left out of the `medal_count_mismatch` comparison, so a placeholder
+  never causes a high finding.
 * The `disziplin` link check only applies to bare, unlinked values -- most
   articles with more than one discipline already hand-write their own
   wikilinks, which the template doesn't touch. Like Wikipedia, it ignores
