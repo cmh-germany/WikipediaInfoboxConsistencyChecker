@@ -805,8 +805,16 @@ def test_numeric_date_leading_only_ignores_the_rest(value):
         ("(U20)", True),
         (", 10:00 Uhr", True),
         ("(Seite 3)", True),
-        ("(Seite 123)", False),
         ("(Stand 2.3.)", False),
+        # Review 7 of #140: only a plausible year that isn't a distance.
+        ("(Seite 123)", True),
+        ("(800 m)", True),
+        ("(1500 m Halle)", True),
+        ("(10000 m)", True),
+        ("(1900 Meter)", True),
+        ("(Stand 2018)", False),
+        ("(2018-Bericht)", False),
+        ("(Stand 1799)", True),
     ],
 )
 def test_is_plain_note(text, expected):

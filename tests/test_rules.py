@@ -504,6 +504,14 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         ("update", "13.01.2017 (U20)"),
         ("update", "13.01.2017, 10:00 Uhr"),
         ("update", "13.01.2017 (Seite 3)"),
+        # Review 7 of #140: distances and other non-year numbers.
+        ("update", "13.01.2017 (800 m)"),
+        ("karriereende", "1990er (1500 m Halle)"),
+        ("update", "13.01.2017 (Seite 123)"),
+        # Review 7 of #140: a decade after an approximate prefix.
+        ("karriereende", "ca. 1990er Jahre"),
+        ("karriereende", "um 1990er"),
+        ("karriereende", "ca. 1990er Jahre (Halle)"),
         # Review 6 of #140: HTML entities.
         ("karriereende", "um 1914&ndash;1918"),
         ("update", "13.01.2017&#160;(Stand)"),
@@ -579,6 +587,9 @@ def test_date_values_legitimate_forms_no_finding(field_name, value):
         # second date.
         ("update", "13.01.2017 (Stand 2018)"),
         ("update", "13.01.2017 (Stand 2.3.)"),
+        # Review 7 of #140: still reported after a decade with a prefix.
+        ("karriereende", "ca. 1990er ?"),
+        ("karriereende", "um 1990er oder 2005"),
     ],
 )
 def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):
