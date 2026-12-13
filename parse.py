@@ -470,19 +470,49 @@ _ZERO_COUNT_DASHES = frozenset({"-", "–", "—"})
 _MAX_SHOWN_TOTAL_LENGTH = 60
 
 
+def _is_zero_count(code: Any) -> bool:
+    """Whether a count's raw wikitext says "none": empty, a dash, or only
+    the {{0}} spacer. Judged on the raw wikitext, not the visible text,
+    since e.g. "{{?}}", "{{k.A.}}" or a lone comment or <ref> render to
+    no visible text either, yet mean "unknown" rather than 0."""
+    without_spacers = "".join(
+        str(node)
+        for node in code.nodes
+        if not (
+            isinstance(node, mwparserfromhell.nodes.Template)
+            and _normalize_template_name(node.name) == "0"
+        )
+    ).strip()
+    return not without_spacers or without_spacers in _ZERO_COUNT_DASHES
+
+
+def _expand_formatnum(code: Any) -> Any:
+    """A copy of code with each {{formatnum:N}} replaced by N. The
+    number is part of the parser function's name, not an argument, so
+    _plain_text would otherwise render it to nothing."""
+    code = mwparserfromhell.parse(str(code))
+    for tmpl in list(code.filter_templates(recursive=False)):
+        name, sep, number = str(tmpl.name).partition(":")
+        if sep and name.strip().lower() == "formatnum":
+            code.replace(tmpl, number)
+    return code
+
+
 def _declared_total(value: Any) -> int | str:
     """Reads one Gold/Silber/Bronze count of a {{Medaillenspiegel}} call.
 
     The number is read from the text a reader sees (see _plain_text), so
-    a ref, comment, link or <small> around it doesn't matter. Empty and
-    a dash mean 0. Anything else that isn't a whole number ("viele",
-    "3 (+1)", or a digit run too long for int()) is returned as its raw
-    wikitext, shortened, so a caller can say the total isn't a number
-    instead of treating it as 0 (issue #27)."""
-    text = _plain_text(value).strip()
-    if not text or text in _ZERO_COUNT_DASHES:
+    a ref, comment, link, <small> or {{formatnum:}} around it doesn't
+    matter. Only a whole number at the start counts; text after it is
+    ignored ("3 (+1)", "3*"), as an annotation of that number. Empty, a
+    dash or the {{0}} spacer mean 0 (see _is_zero_count). Anything else
+    ("viele", "{{?}}", a lone comment, a digit run too long for int())
+    is returned as its raw wikitext, shortened, so a caller can say the
+    total isn't a number instead of treating it as 0 (issue #27)."""
+    if _is_zero_count(value):
         return 0
-    if re.fullmatch(r"\d+", text) and (number := _leading_int(text)) is not None:
+    text = _plain_text(_expand_formatnum(value)).strip()
+    if (number := _leading_int(text)) is not None:
         return number
     raw = str(value).strip()
     if len(raw) > _MAX_SHOWN_TOTAL_LENGTH:

@@ -1005,12 +1005,14 @@ documented there keeps working.
   in the summary table. Only competitions confirmed on both sides are
   compared, so a remaining count mismatch is a much stronger signal than
   before and is kept at high severity. A declared total is read from the
-  text a reader sees, so a `<ref>`, comment, link or `<small>` around the
-  number doesn't matter; an empty count or a dash (`-`, `–`) counts as 0,
-  as the `Medaillenspiegel` template itself shows an empty count as 0. A
-  total that isn't a whole number (e.g. `viele`, `3 (+1)`) is reported as
-  such ("gold 2 vs. 'viele', which is not a number") instead of as a
-  declared 0.
+  text a reader sees, so a `<ref>`, comment, link, `<small>` or
+  `{{formatnum:...}}` around the number doesn't matter. Only the whole
+  number at the start is used; an annotation after it (`3 (+1)`, `3*`) is
+  ignored. An empty count, a dash (`-`, `–`) or only the `{{0}}` spacer
+  counts as 0, as the `Medaillenspiegel` template itself shows an empty
+  count as 0. A total that doesn't start with a number (e.g. `viele`,
+  `{{?}}`, or only a comment or `<ref>`) is reported as such ("gold 2 vs.
+  'viele', which is not a number") instead of as a declared 0.
 * The `disziplin` link check only applies to bare, unlinked values -- most
   articles with more than one discipline already hand-write their own
   wikilinks, which the template doesn't touch. Like Wikipedia, it ignores
