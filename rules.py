@@ -426,10 +426,10 @@ def _is_readable_date(field_name: str, value: str) -> bool:
     """Whether at least one rule can read a date out of this field's
     value, using the same reading the rules use: nationalkader only by
     its leading date (it's rendered as "seit <value>"), karriereende
-    also as a season or several labelled ends. Deliberately the raw
-    value, exactly as the rules read it: a value they skip because of a
-    <ref> or markup around a fine date ("1990<ref>... 31. Juni
-    2005</ref>") is reported, since no rule checks it (issue #141)."""
+    also as a season or several labelled ends. Like the rules, these read
+    the visible text (parse.plain_date_text), so a fine date with a
+    <ref> or markup around it ("1990<ref>... 31. Juni 2005</ref>",
+    "<small>1995</small>") is readable."""
     match field_name:
         case "nationalkader":
             return parse_leading_date(value) is not None

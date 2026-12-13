@@ -3,6 +3,7 @@ wikitext, and provides a small helper to parse (possibly incomplete)
 date values."""
 
 import calendar
+import functools
 import html
 import re
 from collections import namedtuple
@@ -325,8 +326,8 @@ def extract_implausible_medal_years(value: str) -> list[int]:
 
 
 def _text_without_refs(value: Any) -> str:
-    """The visible text of a value (e.g. a medal entry's "Jahr Ort"
-    argument), without <ref>...</ref> footnotes, footnote/citation
+    """The visible text of a date value (see plain_date_text), without
+    <ref>...</ref> footnotes, footnote/citation
     templates ("{{#tag:ref|...}}", "{{FN|...}}", see _HIDDEN_TEMPLATES)
     and HTML comments, also nested ones ("<small><ref>...</ref></small>")."""
     code = mwparserfromhell.parse(str(value))
@@ -615,14 +616,24 @@ def _parse_date_unchecked(value: str) -> DateParts | None:
     return None
 
 
-def parse_date(value):
+def parse_date(value: str) -> DateParts | None:
     """Tries to extract a DateParts tuple from an infobox date value
     (free text, ISO date, or a {{DATUM|...}} template call), with or
     without a day ("Juni 2021") or month ("2021"). Returns None if the
     format isn't recognized or the date doesn't exist in the calendar
     (e.g. "31. Februar 1995") -- that is not an error, it just means
-    "not evaluable" for date-based rules."""
-    parts = _parse_date_unchecked(value)
+    "not evaluable" for date-based rules.
+
+    Reads the visible text (plain_date_text), like every check of a
+    date value, so a date in a <ref> or footnote template doesn't count
+    ("1990<ref>Bericht vom 31. Juni 2005</ref>" is 1990) and markup
+    around the date doesn't hide it ("<small>1995</small>")."""
+    return _parse_plain_date(plain_date_text(value))
+
+
+def _parse_plain_date(text: str) -> DateParts | None:
+    """parse_date for text that is already plain_date_text."""
+    parts = _parse_date_unchecked(text)
     if parts is None or parts.day is None:
         return parts
     return _calendar_date_parts(parts.year, parts.month, parts.day)
@@ -634,12 +645,20 @@ _HTML_TAG_RE = re.compile(r"<[^<>]*>")
 _NUMERIC_DATE_RE = re.compile(r"(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?!\d)")
 
 
+@functools.lru_cache(maxsize=1024)
 def plain_date_text(value: str) -> str:
-    """The visible text of a date value, without <ref>s, comments, link
-    targets and HTML tags ("13.01.2017 <small>(Stand)</small>" ->
-    "13.01.2017 (Stand)"), with HTML entities decoded ("&ndash;" -> "–",
-    "&#160;" -> a space), for checks that match a value's whole shape
-    rather than searching it for a date like parse_date does."""
+    """The visible text of a date value, without <ref>s, footnote
+    templates, comments, link targets and HTML tags ("13.01.2017
+    <small>(Stand)</small>" -> "13.01.2017 (Stand)"), with HTML entities
+    decoded ("&ndash;" -> "–", "&#160;" -> a space). Other templates are
+    kept as written, so "{{DATUM|21|8|1986}}" stays readable. The one
+    reading of a date value that every date rule and check uses
+    (parse_date, parse_leading_date, latest_career_end_year, the
+    date_unparseable/date_impossible checks), so they can't disagree
+    about what a value says. Cached: every rule reads the same few
+    values of an article."""
+    if not value:
+        return ""
     text = html.unescape(_HTML_TAG_RE.sub(" ", _text_without_refs(value)))
     return " ".join(text.split())
 
@@ -777,14 +796,16 @@ def parse_leading_date(value: str) -> DateParts | None:
     start of the value. parse_date finds a full date anywhere in the
     text, so "1999 (ab 1. Januar 2013 für Deutschland)" would read as
     2013; for a "since ..." field like nationalkader only the leading
-    date is the start, and anything else means "not evaluable"."""
-    text = leading_date_text(value)
-    return parse_date(text) if text is not None else None
+    date is the start, and anything else means "not evaluable". Reads
+    the visible text, like parse_date ("<small>2010</small>" is 2010)."""
+    text = leading_date_text(plain_date_text(value))
+    return _parse_plain_date(text) if text is not None else None
 
 
 def leading_date_text(value: str) -> str | None:
     """The text of the date or year at the very start of value (without
-    wikilink markup), or None if it doesn't start with one."""
+    wikilink markup), or None if it doesn't start with one. Reads value
+    as given, so callers pass the visible text (plain_date_text)."""
     if not value:
         return None
     text = _WIKILINK_RE.sub(r"\2", value.strip()).strip()
@@ -865,7 +886,9 @@ def single_year_date_range(value: str) -> tuple[date, date] | None:
 # A whole value that is just a season, "2004/05", "2004/5" or "2004/2005".
 _SEASON_ONLY_RE = re.compile(r"^(\d{4})\s*/\s*(\d{1,4})$")
 # Separators between the parts of "2004 (Halle), 2006 (Freiluft)".
-_PART_SEPARATOR_RE = re.compile(r"\s*(?:[,;]|<br\s*/?>)\s*", re.IGNORECASE)
+_PART_SEPARATOR_RE = re.compile(r"\s*[,;]\s*")
+# A line break, which plain_date_text would turn into a mere space.
+_LINE_BREAK_RE = re.compile(r"<br\s*/?>", re.IGNORECASE)
 # One such part: a date or year followed by a label without digits.
 _LABELLED_PART_RE = re.compile(r"^(?P<date>[^()]+?)\s*\(\s*[^()\d]+?\s*\)$")
 _COMEBACK_RE = re.compile(
@@ -928,13 +951,15 @@ def latest_career_end_year(value: str) -> int | None:
     indoor/outdoor ends ("2004 (Halle), 2006 (Freiluft)" -> 2006) or a
     comeback ("2004 (Comeback 2008, endgültig 2012)" -> 2012). parse_date
     would read all of these as their first year, which makes a career
-    end look earlier than it was. Years in <ref>s and comments don't
-    count. Anything else naming several years ("2008 bzw. 2014", a
+    end look earlier than it was. Reads the visible text (plain_date_text),
+    so years in <ref>s, footnote templates and comments don't count; a
+    line break separates ends like a comma ("2004 (Halle)<br />2006
+    (Freiluft)"). Anything else naming several years ("2008 bzw. 2014", a
     comeback without a final end) or no parseable year is None, i.e. no
     finding, rather than a guess."""
     if not value:
         return None
-    text = _text_without_refs(value).strip()
+    text = plain_date_text(_LINE_BREAK_RE.sub(", ", value))
     if not text:
         return None
     if (year := _single_year(text)) is not None:
