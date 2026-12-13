@@ -20,7 +20,9 @@ from parse import (
     extract_medal_years,
     extract_template_names,
     is_impossible_date,
+    is_plain_note,
     latest_career_end_year,
+    leading_date_text,
     medal_counts_by_category,
     medal_totals_by_category,
     numeric_date,
@@ -402,18 +404,33 @@ def check_dates_in_future(ctx: Context) -> list[Finding]:
 
 # Every date field, in infobox order, for check_date_values.
 _DATE_FIELDS = ("geburtstag", "sterbedatum", "karriereende", "nationalkader", "update")
-# An approximate date ("um 1914", "ca. 1990"): fine on purpose, though
-# no rule reads a date from it.
-_APPROXIMATE_DATE_RE = re.compile(
-    r"^(?:um|ca\.|circa|etwa)\s+(?P<date>.+)$", re.IGNORECASE
+# An approximate date ("um 1914", "ca.1990", "Sommer 2012", "nach 2010")
+# or a decade ("1990er"): fine on purpose, though no rule reads a date
+# from it. "nach"/"vor" only give a bound, so comparing them as that
+# year could report contradictions that aren't there.
+_APPROXIMATE_PREFIX_RE = re.compile(
+    r"(?:(?:um|circa|etwa|nach|vor|Frühjahr|Frühling|Sommer|Herbst|Winter)\s+"
+    r"|ca\.\s*)",
+    re.IGNORECASE,
 )
+_DECADE_RE = re.compile(r"\d{3}0er(?:\s+Jahren?)?\b", re.IGNORECASE)
+# The end of a season or span after an approximate date ("Winter
+# 2011/12", "um 1914–1918"), which belongs to the date rather than being
+# a second one.
+_SPAN_END_RE = re.compile(r"\s*[/–-]\s*\d{1,4}(?!\d)")
+# A note in parentheses, which may name years ("ca. 1990 (laut Quelle
+# 1992)") since it's clearly an aside to the approximate date.
+_PARENTHESISED_NOTE_RE = re.compile(r"\s*\([^()]*\)\s*")
 
 
 def _is_readable_date(field_name: str, value: str) -> bool:
     """Whether at least one rule can read a date out of this field's
     value, using the same reading the rules use: nationalkader only by
     its leading date (it's rendered as "seit <value>"), karriereende
-    also as a season or several labelled ends."""
+    also as a season or several labelled ends. Deliberately the raw
+    value, exactly as the rules read it: a value they skip because of a
+    <ref> or markup around a fine date ("1990<ref>... 31. Juni
+    2005</ref>") is reported, since no rule checks it (issue #141)."""
     match field_name:
         case "nationalkader":
             return parse_leading_date(value) is not None
@@ -426,16 +443,58 @@ def _is_readable_date(field_name: str, value: str) -> bool:
             return parse_date(value) is not None
 
 
-def _is_deliberately_undated(value: str) -> bool:
+def _is_approximate_date(text: str, *, leading_only: bool) -> bool:
+    """Whether text (already plain_date_text) is an approximate date: a
+    prefix like "um" or "Sommer" followed by a readable date, span ("um
+    1914–1918") or decade ("ca. 1990er Jahre"), then nothing but a plain note
+    (parse.is_plain_note) or a note in parentheses, which may name years
+    but no placeholder ("ca. 1990 (laut Quelle 1992)"); anything goes
+    with leading_only. "Sommer 2012 oder 2013" or "nach 2010 ?
+    unbekannt" don't count."""
+    if not (prefix := _APPROXIMATE_PREFIX_RE.match(text)):
+        return False
+    rest = text[prefix.end() :]
+    if decade := _DECADE_RE.match(rest):
+        after = rest[decade.end() :]
+    elif (date_text := leading_date_text(rest)) and parse_date(date_text):
+        after = rest[len(date_text) :]
+    else:
+        return False
+    if span_end := _SPAN_END_RE.match(after):
+        after = after[span_end.end() :]
+    if leading_only or is_plain_note(after):
+        return True
+    # Digits are fine in a parenthesised note; "?" and placeholder words
+    # still aren't, which is_plain_note checks once the digits are gone.
+    return _PARENTHESISED_NOTE_RE.fullmatch(after) is not None and is_plain_note(
+        re.sub(r"\d", "", after)
+    )
+
+
+def _is_decade(text: str, *, leading_only: bool) -> bool:
+    """Whether text (already plain_date_text) is a decade, "1990er" or
+    "1990er Jahre", followed by nothing but a plain note unless
+    leading_only."""
+    if not (decade := _DECADE_RE.match(text)):
+        return False
+    return leading_only or is_plain_note(text[decade.end() :])
+
+
+def _is_deliberately_undated(value: str, *, leading_only: bool) -> bool:
     """Whether value is a date no rule reads but that is fine on purpose:
     a valid numeric date ("13.01.2017", which parse_date doesn't support
-    yet) or an approximate date ("um 1914"). Placeholders like "?" or
-    "unbekannt" are not: they're reported. Matched on the visible text,
-    so a trailing <ref> or <small> note doesn't hide the form."""
-    if numeric_date(value) is not None:
+    yet), an approximate date ("um 1914") or a decade ("1990er"), each
+    optionally followed by a plain note ("13.01.2017, Halle").
+    Placeholders like "?" or "unbekannt" are not: they're reported, also
+    after such a date. Matched on the visible text, so a trailing <ref>
+    or <small> note doesn't hide the form; with leading_only
+    (nationalkader) anything after the date is ignored."""
+    if numeric_date(value, leading_only=leading_only) is not None:
         return True
-    approximate = _APPROXIMATE_DATE_RE.match(plain_date_text(value))
-    return approximate is not None and parse_date(approximate["date"]) is not None
+    text = plain_date_text(value)
+    return _is_decade(text, leading_only=leading_only) or _is_approximate_date(
+        text, leading_only=leading_only
+    )
 
 
 def check_date_values(ctx: Context) -> list[Finding]:
@@ -443,15 +502,21 @@ def check_date_values(ctx: Context) -> list[Finding]:
     high if it's written as a date that doesn't exist in the calendar
     ("31. Februar 1995", "31.02.2017"), otherwise low and worded
     cautiously, since the value may be a placeholder ("?", "unbekannt")
-    or just in a format the tool doesn't know. Either way, every
-    date-based rule silently skips such a field. Forms that are fine on
-    purpose (see _is_deliberately_undated) aren't flagged."""
+    or just in a format the tool doesn't know. Usually every date-based
+    rule silently skips such a field. Forms that are fine on
+    purpose (see _is_deliberately_undated) aren't flagged. An impossible
+    leading date is flagged even if a later date in the value is
+    readable ("31.02.2017 (Stand 1. Mai 2017)"): the value is still
+    wrong where it matters most."""
     findings = []
     for field_name in _DATE_FIELDS:
         value = ctx.get(field_name)
-        if not value or _is_readable_date(field_name, value):
+        if not value:
             continue
-        if is_impossible_date(value):
+        # nationalkader is rendered as "seit <value>": only its leading
+        # date counts, here as for every rule reading it.
+        leading_only = field_name == "nationalkader"
+        if is_impossible_date(value, leading_only=leading_only):
             findings.append(
                 Finding(
                     "date_impossible",
@@ -459,10 +524,13 @@ def check_date_values(ctx: Context) -> list[Finding]:
                     f"{field_name}='{value}' is not a date that exists in the "
                     "calendar.",
                     params=[field_name],
-                    note="Date-based rules skip this field until it's corrected.",
+                    note="Check the day and month.",
                 )
             )
-        elif not _is_deliberately_undated(value):
+        elif not (
+            _is_readable_date(field_name, value)
+            or _is_deliberately_undated(value, leading_only=leading_only)
+        ):
             findings.append(
                 Finding(
                     "date_unparseable",

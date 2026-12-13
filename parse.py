@@ -3,6 +3,7 @@ wikitext, and provides a small helper to parse (possibly incomplete)
 date values."""
 
 import calendar
+import html
 import re
 import unicodedata
 from collections import namedtuple
@@ -326,12 +327,32 @@ def extract_implausible_medal_years(value: str) -> list[int]:
 
 def _text_without_refs(value: Any) -> str:
     """The visible text of a value (e.g. a medal entry's "Jahr Ort"
-    argument), without <ref>...</ref> footnotes and HTML comments."""
+    argument), without <ref>...</ref> footnotes, footnote/citation
+    templates ("{{#tag:ref|...}}", "{{FN|...}}", see _HIDDEN_TEMPLATES)
+    and HTML comments, also nested ones ("<small><ref>...</ref></small>")."""
     code = mwparserfromhell.parse(str(value))
-    for node in list(code.filter_tags(recursive=False)):
-        if str(node.tag).strip().lower() == "ref":
-            code.remove(node)
-    for comment in list(code.filter_comments(recursive=False)):
+    while hidden := next(
+        (
+            tmpl
+            for tmpl in code.filter_templates(recursive=True)
+            if _is_hidden_template(tmpl.name)
+        ),
+        None,
+    ):
+        code.remove(hidden)
+    # One at a time, re-searching after each removal: removing a ref
+    # also removes anything nested in it, which then can't be removed
+    # again on its own.
+    while ref := next(
+        (
+            tag
+            for tag in code.filter_tags(recursive=True)
+            if str(tag.tag).strip().lower() == "ref"
+        ),
+        None,
+    ):
+        code.remove(ref)
+    while comment := next(iter(code.filter_comments(recursive=True)), None):
         code.remove(comment)
     return visible_text(str(code))
 
@@ -637,7 +658,10 @@ def visible_text(value):
     return str(code)
 
 
-_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+# At the start of the value, but trailing text ("2020-05-12 (Halle)") is
+# allowed, so an impossible month or day there is still recognized as one
+# instead of the value falling through to its leading year.
+_ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?![\d-])")
 _GERMAN_DATE_RE = re.compile(r"(\d{1,2})\.\s*([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4})")
 # Month and year without a day ("Juni 2021"), optionally narrowed down
 # within the month ("Ende Februar 2025"). Only at the very start, like a
@@ -645,6 +669,9 @@ _GERMAN_DATE_RE = re.compile(r"(\d{1,2})\.\s*([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4
 _MONTH_YEAR_RE = re.compile(
     r"(?:(?:Anfang|Mitte|Ende)\s+)?([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4})\b", re.IGNORECASE
 )
+# A year narrowed down the same way, without a month ("Ende 2019"); read
+# as the whole year.
+_PART_OF_YEAR_RE = re.compile(r"(?:Anfang|Mitte|Ende)\s+(\d{3,4})\b", re.IGNORECASE)
 # Leading year only -- deliberately not anchored at the end, since
 # fields like nationalkader often trail off with extra context, e.g.
 # "2002 {{SVN}}" (switched national team) or "1955-1972" (start-end
@@ -705,7 +732,7 @@ def _parse_date_unchecked(value: str) -> DateParts | None:
         if german_month := MONTHS.get(month_str.lower()):
             return DateParts(int(year_str), german_month, None)
 
-    m = _YEAR_ONLY_RE.match(text)
+    m = _PART_OF_YEAR_RE.match(text) or _YEAR_ONLY_RE.match(text)
     if m:
         return DateParts(int(m.group(1)), None, None)
 
@@ -734,31 +761,135 @@ _NUMERIC_DATE_RE = re.compile(r"(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?!\d)")
 def plain_date_text(value: str) -> str:
     """The visible text of a date value, without <ref>s, comments, link
     targets and HTML tags ("13.01.2017 <small>(Stand)</small>" ->
-    "13.01.2017 (Stand)"), for checks that match a value's whole shape
+    "13.01.2017 (Stand)"), with HTML entities decoded ("&ndash;" -> "–",
+    "&#160;" -> a space), for checks that match a value's whole shape
     rather than searching it for a date like parse_date does."""
-    return " ".join(_HTML_TAG_RE.sub(" ", _text_without_refs(value)).split())
+    text = html.unescape(_HTML_TAG_RE.sub(" ", _text_without_refs(value)))
+    return " ".join(text.split())
 
 
-def numeric_date(value: str) -> DateParts | None:
-    """The numeric date ("13.01.2017") at the start of value as written,
-    without the calendar check, or None if there isn't one."""
-    if m := _NUMERIC_DATE_RE.match(plain_date_text(value)):
-        day, month, year = (int(x) for x in m.groups())
-        return DateParts(year, month, day)
-    return None
+# Placeholders for an unknown value: "unbekannt"/"unbek.", "k. A."/"k.A"
+# (keine Angabe), "n. b." (nicht bekannt).
+_PLACEHOLDER_WORD_RE = re.compile(
+    r"unbekannt|unbek\.|\bk\.\s*A\b|\bn\.\s*b\.", re.IGNORECASE
+)
+# What makes a note a second date (see _has_second_date).
+_NOTE_YEAR_RE = re.compile(r"(?<!\d)\d{4}(?!\d)")
+_DAY_AND_MONTH_RE = re.compile(r"\d{1,2}\.\s*\d{1,2}\.")
 
 
-def is_impossible_date(value: str) -> bool:
-    """Whether value is written as a full date that doesn't exist in the
-    calendar ("31. Februar 1995", "2020-13-45", "31.02.2017"), which
-    parse_date turns into None just like an unrecognized format. Lets a
-    rule tell a wrong date apart from one the tool merely can't read."""
-    parts = _parse_date_unchecked(value)
-    if parts is None:
-        parts = numeric_date(value)
+def _has_second_date(note: str) -> bool:
+    """Whether a note after a date names another date: a plausible year
+    (MEDAL_YEAR_MIN-MEDAL_YEAR_MAX, the same window as for medals) that
+    isn't a distance ("1500 m", see _UNIT_RE), or a day and month
+    ("2.3."). Other numbers are fine ("U20", "10:00 Uhr", "800 m",
+    "Seite 123")."""
+    if _DAY_AND_MONTH_RE.search(note):
+        return True
+    return any(
+        MEDAL_YEAR_MIN <= int(m.group(0)) <= MEDAL_YEAR_MAX
+        and not _UNIT_RE.match(note, m.end())
+        for m in _NOTE_YEAR_RE.finditer(note)
+    )
+
+
+# A note that is only a dash ("–", " / -"), the usual "no value" mark.
+_DASH_ONLY_RE = re.compile(r"[\s.,;:/()\[\]]*[-–—]+[\s.,;:/()\[\]]*")
+
+
+def is_plain_note(text: str) -> bool:
+    """Whether text, following a date, is just a note or punctuation
+    ("", ".", ", Halle", "(U20)", ", 10:00 Uhr") rather than a second
+    date or a placeholder ("oder 2.2.1991", "? unbekannt", "(Stand
+    2018)", "/ k.A", "–"): it contains no year or day-and-month, no "?"
+    and no placeholder word, and isn't just a dash. A date followed by
+    such a note is still just that date."""
+    return (
+        "?" not in text
+        and not _has_second_date(text)
+        and not _PLACEHOLDER_WORD_RE.search(text)
+        and not _DASH_ONLY_RE.fullmatch(text)
+    )
+
+
+def _leading_numeric_date(text: str) -> tuple[DateParts, str] | None:
+    """The numeric date at the start of text (already plain_date_text),
+    as written (no calendar check), and the text after it."""
+    if not (m := _NUMERIC_DATE_RE.match(text)):
+        return None
+    day, month, year = (int(x) for x in m.groups())
+    return DateParts(year, month, day), text[m.end() :].strip()
+
+
+def numeric_date(value: str, *, leading_only: bool = False) -> DateParts | None:
+    """The numeric date ("13.01.2017") of value, as written (no calendar
+    check), or None. It must be at the start of the visible text and
+    followed by nothing but a plain note ("13.01.2017, Halle", see
+    is_plain_note), so "1.1.1990 oder 2.2.1991" or "13.01.2017 ?
+    unbekannt" isn't mistaken for a plain date. With leading_only (for
+    nationalkader, rendered as "seit <value>"), anything after the date
+    is context and ignored, like parse_leading_date does."""
+    if (leading := _leading_numeric_date(plain_date_text(value))) is None:
+        return None
+    parts, rest = leading
+    if not leading_only and not is_plain_note(rest):
+        return None
+    return parts
+
+
+def _is_impossible(parts: DateParts | None) -> bool:
     if parts is None or parts.day is None:
         return False
     return _calendar_date_parts(parts.year, parts.month, parts.day) is None
+
+
+def is_impossible_date(value: str, *, leading_only: bool = False) -> bool:
+    """Whether value is written as a full date that doesn't exist in the
+    calendar ("31. Februar 1995", "2020-13-45", "31.02.2017"), which
+    parse_date turns into None just like an unrecognized format. Lets a
+    rule tell a wrong date apart from one the tool merely can't read.
+
+    Looks at every full date in the visible text (plain_date_text), so
+    an impossible date anywhere counts ("1. Mai 2017 (Stand 31. Februar
+    2017)", "2010 (Stand 31.02.2013)"), but one inside a <ref>
+    ("2004<ref>Bericht vom 31. Juni 2005</ref>") doesn't. With
+    leading_only, only the date at the start counts, the part
+    parse_leading_date reads ("2010 (ab 31. Februar 2013 ...)" is fine)."""
+    text = plain_date_text(value)
+    if not leading_only:
+        return any(_is_impossible(parts) for parts in _written_full_dates(text))
+    if (leading := _leading_numeric_date(text)) is not None:
+        return _is_impossible(leading[0])
+    return _is_impossible(_parse_date_unchecked(leading_date_text(text) or ""))
+
+
+# Full dates anywhere in a text, for _written_full_dates.
+_ANY_ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?![\d-])")
+_ANY_NUMERIC_DATE_RE = re.compile(
+    r"(?<![\d.])(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?!\d)"
+)
+
+
+def _written_full_dates(text: str) -> Iterator[DateParts]:
+    """Every full date (with a day) written in text, in any format
+    parse_date knows or numeric ("13.01.2017"), as written, without the
+    calendar check."""
+    for m in _DATUM_TEMPLATE_RE.finditer(text):
+        inner = [p.strip() for p in m.group(1).split("|")]
+        nums = [p for p in inner if re.fullmatch(r"\d{1,4}", p)]
+        if len(nums) >= 3:
+            day, month, year = (int(n) for n in nums[:3])
+            yield DateParts(year, month, day)
+    for m in _ANY_ISO_DATE_RE.finditer(text):
+        year, month, day = (int(x) for x in m.groups())
+        yield DateParts(year, month, day)
+    for m in _ANY_NUMERIC_DATE_RE.finditer(text):
+        day, month, year = (int(x) for x in m.groups())
+        yield DateParts(year, month, day)
+    for m in _GERMAN_DATE_RE.finditer(text):
+        day_str, month_str, year_str = m.groups()
+        if german_month := MONTHS.get(month_str.lower()):
+            yield DateParts(int(year_str), german_month, int(day_str))
 
 
 _WIKILINK_RE = re.compile(r"\[\[([^\]|]*\|)?([^\]]*)\]\]")
@@ -771,6 +902,13 @@ def parse_leading_date(value: str) -> DateParts | None:
     text, so "1999 (ab 1. Januar 2013 für Deutschland)" would read as
     2013; for a "since ..." field like nationalkader only the leading
     date is the start, and anything else means "not evaluable"."""
+    text = leading_date_text(value)
+    return parse_date(text) if text is not None else None
+
+
+def leading_date_text(value: str) -> str | None:
+    """The text of the date or year at the very start of value (without
+    wikilink markup), or None if it doesn't start with one."""
     if not value:
         return None
     text = _WIKILINK_RE.sub(r"\2", value.strip()).strip()
@@ -782,7 +920,7 @@ def parse_leading_date(value: str) -> DateParts | None:
         _YEAR_ONLY_RE,
     ):
         if m := pattern.match(text):
-            return parse_date(m.group(0))
+            return m.group(0)
     return None
 
 

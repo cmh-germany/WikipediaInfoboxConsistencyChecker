@@ -707,15 +707,36 @@ itself is flagged separately as `status_code_spelled_out`.
 The date fields (`geburtstag`, `sterbedatum`, `karriereende`,
 `nationalkader`, `update`) are read as described under
 [Known Limitations](#known-limitations). A non-empty value that none of
-the rules can read a date from is reported, since every date-based rule
-silently skips it: as `date_impossible` if it's written as a date that
-doesn't exist (`31. Februar 1995`, `31.02.2017`), otherwise as
-`date_unparseable` (e.g. `update=Karriereende`, `19. August` without a
-year, or a placeholder such as `?`, `unbekannt`, `–` or `k. A.`). The
-latter is worded cautiously, since the value may just be in a format the
-tool doesn't know yet. Two forms are fine on purpose and not reported,
-even with a trailing `<ref>`, comment or `<small>` note: an approximate
-date (`um 1914`, `ca. 1990`) and a valid numeric date (`13.01.2017`).
+the rules can read a date from is reported as `date_unparseable`, since
+every date-based rule silently skips it (e.g. `update=Karriereende`,
+`19. August` without a year, or a placeholder such as `?`, `unbekannt`,
+`–` or `k. A.`). This is worded cautiously, since the value may just be
+in a format the tool doesn't know yet. A value containing a date that
+doesn't exist (`31. Februar 1995`, `31.02.2017`, `2020-13-45 (Halle)`,
+`13.01.2017 (Stand 31. Februar 2017)`) is reported as `date_impossible`
+instead, even if another date in it can be read (`31.02.2017 (Stand 1.
+Mai 2017)`). Some forms are fine on purpose and not reported: an
+approximate date (`um 1914`, `ca.1990`, `Sommer 2012`, `nach 2010`, `vor
+2010`), a decade (`1990er`, `1990er Jahre`), and a valid numeric date
+(`13.01.2017`). Each may be followed by a note or punctuation
+(`13.01.2017.`, `13.01.2017, Halle`, `13.01.2017 (U20)`, `um 1914 (laut
+Quelle)`), but not by a second date or a placeholder (`1.1.1990 oder
+2.2.1991`, `13.01.2017 (Stand 2018)`, `Sommer 2012 oder 2013`, `1990er
+?`), which is reported. A note counts as a second date if it holds a
+year from 1800 to 2099 that isn't a distance, or a day and month; other
+numbers (`10:00 Uhr`, `Seite 123`, `800 m`) are fine. An approximate date
+may also be a span (`um 1914–1918`) or a decade (`ca. 1990er Jahre`), and its note, if in parentheses, may name
+years (`ca. 1990 (laut Quelle 1992)`), but still no placeholder. The
+`date_impossible` check and these exemptions look at the visible text,
+so a date inside a `<ref>`, a footnote template or a comment (also
+nested, e.g. `<small><ref>...</ref></small>`) and HTML tags around the
+value don't count, and HTML entities are decoded (`um 1914&ndash;1918`,
+`13.01.2017&#160;(Stand)`). Whether a value is readable at all is
+decided on the raw value, exactly as the rules read it (see Known
+Limitations). For `nationalkader`, which the infobox
+shows as "seit <value>", only its leading date counts, as for every rule
+reading it: anything after it (`01.05.2010 {{GER}}`, `2010 (ab 31.
+Februar 2013 ...)`) is context.
 
 The former `missing_birthplace` rule was removed in v0.4: missing data
 isn't a consistency error. `--disable-rule missing_birthplace` or a
@@ -903,18 +924,27 @@ documented there keeps working.
 * Date recognition covers ISO dates (`YYYY-MM-DD`), German free-text dates
   including Austrian spellings (`12. März 1995`, `23. Jänner 1915`), month
   and year without a day (`Juni 2021`, `Ende Februar 2025`, read as the
-  whole month), and plain years, also as wikilinks (`[[12. März]]
-  [[1995]]`). A month and year only counts at the start of the value, like
-  a plain year. Numeric dates (`13.01.2017`), approximate dates (`um
-  1914`), abbreviated month names (`Jan. 2015`) and more exotic
+  whole month), and plain years, also narrowed down (`Ende 2019`, read as
+  the whole year) or as wikilinks (`[[12. März]] [[1995]]`). A month and
+  year, a plain year and an ISO date with trailing text (`2020-05-12
+  (Halle)`) only count at the start of the value. Numeric dates
+  (`13.01.2017`), approximate dates (`um 1914`, `Sommer 2012`, `nach
+  2010`), decades (`1990er`), abbreviated month names (`Jan. 2015`) and more exotic
   `{{DATUM|...}}` calls are not recognized -- in that case the affected
   rules are skipped for that article (no false positive, but also no
-  check performed). Valid numeric and approximate dates are not reported
-  as `date_unparseable` either, since they are fine on purpose; other
+  check performed). Valid numeric dates, approximate dates and decades
+  are not reported as `date_unparseable` either, since they are fine on purpose; other
   unrecognized values, placeholders like `?` included, are. Dates that
   don't exist in the calendar, such as `2020-13-45`, `31. Februar 1995`,
   `29. Februar 2023` or `31.02.2017`, are not read as a (bogus) date but
-  reported as `date_impossible`.
+  reported as `date_impossible`. The date rules themselves still read
+  the raw value, including `<ref>`s and markup, so a value like
+  `1990<ref>Bericht vom 31. Juni 2005</ref>` or `<small>2010</small>` is
+  skipped by them although its visible text is a valid year. Since no
+  rule checks such a value, it is reported as `date_unparseable` (low,
+  not `date_impossible`, since the visible date is fine) until
+  [issue #141](https://github.com/cmh-germany/WikipediaInfoboxConsistencyChecker/issues/141)
+  makes the rules read the visible text.
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
@@ -1086,7 +1116,10 @@ without any new finding from the other rules. Of the remaining 13, 7 are
 reported (`?` four times, `update=Karriereende` twice, `update=19.
 August` without a year). Not reported: `um 1914` (1) and valid numeric
 dates like `13.01.2017` (5, all in `update`). No impossible calendar date occurred
-in the sample, so `date_impossible` is covered by the tests only.
+in the sample, so `date_impossible` is covered by the tests only. The
+follow-up review fixes (narrowed-down years, more approximate forms,
+stricter numeric dates, leading ISO dates with trailing text) changed
+neither a parsed date nor a finding in the same sample.
 
 **`medal_entry_incomplete` (issue #25):** validated against the same
 1,473 cached articles, with 3,466 `{{Medaillen Sommersport}}` calls in
