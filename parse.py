@@ -293,12 +293,22 @@ def extract_implausible_medal_years(value: str) -> list[int]:
 
 def _text_without_refs(value: Any) -> str:
     """The visible text of a value (e.g. a medal entry's "Jahr Ort"
-    argument), without <ref>...</ref> footnotes and HTML comments."""
+    argument), without <ref>...</ref> footnotes and HTML comments, also
+    nested ones ("<small><ref>...</ref></small>")."""
     code = mwparserfromhell.parse(str(value))
-    for node in list(code.filter_tags(recursive=False)):
-        if str(node.tag).strip().lower() == "ref":
-            code.remove(node)
-    for comment in list(code.filter_comments(recursive=False)):
+    # One at a time, re-searching after each removal: removing a ref
+    # also removes anything nested in it, which then can't be removed
+    # again on its own.
+    while ref := next(
+        (
+            tag
+            for tag in code.filter_tags(recursive=True)
+            if str(tag.tag).strip().lower() == "ref"
+        ),
+        None,
+    ):
+        code.remove(ref)
+    while comment := next(iter(code.filter_comments(recursive=True)), None):
         code.remove(comment)
     return visible_text(str(code))
 
