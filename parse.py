@@ -646,19 +646,24 @@ def plain_date_text(value: str) -> str:
 _PLACEHOLDER_WORD_RE = re.compile(
     r"unbekannt|unbek\.|\bk\.\s*A\b|\bn\.\s*b\.", re.IGNORECASE
 )
+# What makes a note a second date: a year (a 3- or 4-digit number) or a
+# day and month ("2.3."). Other numbers are fine ("U20", "10:00 Uhr",
+# "Seite 3").
+_SECOND_DATE_RE = re.compile(r"(?<!\d)\d{3,4}(?!\d)|\d{1,2}\.\s*\d{1,2}\.")
 # A note that is only a dash ("–", " / -"), the usual "no value" mark.
 _DASH_ONLY_RE = re.compile(r"[\s.,;:/()\[\]]*[-–—]+[\s.,;:/()\[\]]*")
 
 
 def is_plain_note(text: str) -> bool:
     """Whether text, following a date, is just a note or punctuation
-    ("", ".", ", Halle", "(Stand)") rather than a second date or a
-    placeholder ("oder 2.2.1991", "? unbekannt", "(Stand 2018)", "/
-    k.A", "–"): it contains no digits, no "?" and no placeholder word,
-    and isn't just a dash. A date followed by such a note is still just
-    that date."""
+    ("", ".", ", Halle", "(U20)", ", 10:00 Uhr") rather than a second
+    date or a placeholder ("oder 2.2.1991", "? unbekannt", "(Stand
+    2018)", "/ k.A", "–"): it contains no year or day-and-month, no "?"
+    and no placeholder word, and isn't just a dash. A date followed by
+    such a note is still just that date."""
     return (
-        re.search(r"[\d?]", text) is None
+        "?" not in text
+        and not _SECOND_DATE_RE.search(text)
         and not _PLACEHOLDER_WORD_RE.search(text)
         and not _DASH_ONLY_RE.fullmatch(text)
     )
