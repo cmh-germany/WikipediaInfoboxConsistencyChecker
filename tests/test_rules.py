@@ -577,12 +577,32 @@ def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, va
         # Review of #140: an impossible date after a valid numeric one.
         ("update", "13.01.2017 (Stand 31. Februar 2017)"),
         ("nationalkader", "31.02.2017 {{GER}}"),
+        # Review 4 of #140: an impossible date anywhere in the value.
+        ("update", "1. Mai 2017 (Stand 31. Februar 2017)"),
+        ("update", "13.01.2017 (Stand 31.02.2017)"),
+        ("karriereende", "2010 (Stand 31.02.2013)"),
     ],
 )
 def test_date_impossible_leading_date_with_trailing_text_is_flagged(field_name, value):
     ids = finding_ids(check({field_name: value}))
     assert "date_impossible" in ids
     assert "date_unparseable" not in ids
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        # Review 4 of #140: several dates, all valid.
+        ("update", "1. Mai 2017 (Stand 13.01.2017, 2017-05-02)"),
+        ("karriereende", "2010 (Stand 28.02.2013)"),
+        # nationalkader: an impossible date in the trailing note is
+        # context, not the squad start.
+        ("nationalkader", "2010 (Stand 31.02.2013)"),
+        ("nationalkader", "2010 (ab 31. Februar 2013 für GER)"),
+    ],
+)
+def test_date_impossible_not_flagged_for_valid_or_trailing_dates(field_name, value):
+    assert "date_impossible" not in finding_ids(check({field_name: value}))
 
 
 @pytest.mark.parametrize("field_name", DATE_FIELDS)

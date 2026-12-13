@@ -756,6 +756,15 @@ def test_is_impossible_date_leading_only_ignores_later_dates(value):
         # impossible one after it.
         ("13.01.2017 (Stand 31. Februar 2017)", True),
         ("13.01.2017 (Stand 1. Mai 2017)", False),
+        # Review 4 of #140: every written date counts, in any format.
+        ("1. Mai 2017 (Stand 31. Februar 2017)", True),
+        ("13.01.2017 (Stand 31.02.2017)", True),
+        ("2010 (Stand 31.02.2013)", True),
+        ("2010 (Stand 2013-02-31)", True),
+        ("2010 (Stand {{DATUM|31|2|2013}})", True),
+        ("1. Mai 2017 (Stand 13.01.2017, 2017-05-02, {{DATUM|1|2|2017}})", False),
+        # Not a numeric date: part of a longer number.
+        ("Version 1.31.02.2017", False),
     ],
 )
 def test_is_impossible_date_on_visible_text(value, expected):
