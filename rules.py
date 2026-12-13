@@ -16,6 +16,7 @@ from parse import (
     MEDAL_YEAR_MIN,
     date_range,
     extract_implausible_medal_years,
+    extract_incomplete_medal_entries,
     extract_medal_years,
     extract_template_names,
     is_impossible_date,
@@ -26,6 +27,7 @@ from parse import (
     parse_date,
     parse_leading_date,
     plain_date_text,
+    visible_text,
 )
 
 VERY_HIGH = "very high"
@@ -93,6 +95,7 @@ RULE_TITLES = {
     "discipline_link_unknown": "Unknown discipline link",
     "medal_count_mismatch": "Medal count mismatch",
     "medal_year_implausible": "Implausible medal year",
+    "medal_entry_incomplete": "Incomplete medal entry",
     "medal_before_birth": "Medal year before birth",
     "medal_implausibly_young": "Implausibly young age at first medal",
     "career_end_before_medal": "Career end before the most recent medal year",
@@ -965,6 +968,47 @@ def check_medal_year_implausible(ctx: Context) -> list[Finding]:
     ]
 
 
+_MEDAL_ENTRY_PARTS = ("color", "year/place", "discipline")
+
+
+def _describe_incomplete_medal_entry(entry: tuple[str, str, str]) -> str:
+    """E.g. "'Gold | Rom 1987' has no discipline". Shows link display
+    text only, since a link target's own "|" would read like a separator
+    between the entry's values."""
+    given = " | ".join(" ".join(visible_text(text).split()) for text in entry if text)
+    missing = " and no ".join(
+        part for part, text in zip(_MEDAL_ENTRY_PARTS, entry, strict=True) if not text
+    )
+    return f"'{given}' has no {missing}"
+
+
+def check_medal_entry_incomplete(ctx: Context) -> list[Finding]:
+    """Flags {{Medaillen Sommersport}} entries with only some of their
+    three values (color, year/place, discipline), e.g. a truncated last
+    entry. Before, such an entry was silently dropped, so neither this
+    nor the other medal rules saw it (issue #25). Medium, since the
+    entry is clearly broken but nothing else in the infobox contradicts
+    it. One finding per article, like medal_year_implausible."""
+    entries = extract_incomplete_medal_entries(ctx.get("medaillen"))
+    if not entries:
+        return []
+    descriptions = "; ".join(_describe_incomplete_medal_entry(e) for e in entries)
+    subject = (
+        f"Medal entry {descriptions}"
+        if len(entries) == 1
+        else f"{len(entries)} medal entries are incomplete: {descriptions}"
+    )
+    return [
+        Finding(
+            "medal_entry_incomplete",
+            MEDIUM,
+            f"{subject} (expected {', '.join(_MEDAL_ENTRY_PARTS)}).",
+            params=["medaillen"],
+            note="Likely a value was deleted or never filled in.",
+        )
+    ]
+
+
 def check_medal_year_before_birth(ctx):
     birth = date_range(parse_date(ctx.get("geburtstag")))
     if not birth:
@@ -1113,6 +1157,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_discipline_link: frozenset({"discipline_link_unknown"}),
     check_medal_count_mismatch: frozenset({"medal_count_mismatch"}),
     check_medal_year_implausible: frozenset({"medal_year_implausible"}),
+    check_medal_entry_incomplete: frozenset({"medal_entry_incomplete"}),
     check_medal_year_before_birth: frozenset(
         {"medal_before_birth", "medal_implausibly_young"}
     ),
