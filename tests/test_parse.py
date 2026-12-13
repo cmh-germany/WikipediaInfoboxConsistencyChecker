@@ -801,6 +801,12 @@ def test_numeric_date_leading_only_ignores_the_rest(value):
         ("– Halle", True),
         (", Kapitel A", True),
         ("(Bank)", True),
+        # Review 6 of #140: numbers that aren't a year are fine.
+        ("(U20)", True),
+        (", 10:00 Uhr", True),
+        ("(Seite 3)", True),
+        ("(Seite 123)", False),
+        ("(Stand 2.3.)", False),
     ],
 )
 def test_is_plain_note(text, expected):
@@ -878,6 +884,10 @@ def test_is_impossible_date_on_visible_text(value, expected):
         ("2004 <small>{{efn|31.02.2005}}</small>", "2004"),
         # Other templates stay.
         ("2004 {{GER}}", "2004 {{GER}}"),
+        # HTML entities are decoded (review 6 of #140).
+        ("um 1914&ndash;1918", "um 1914–1918"),
+        ("13.01.2017&#160;(Stand)", "13.01.2017 (Stand)"),
+        ("13.01.2017&nbsp;(Stand)", "13.01.2017 (Stand)"),
     ],
 )
 def test_plain_date_text_drops_refs_comments_links_and_tags(value, expected):

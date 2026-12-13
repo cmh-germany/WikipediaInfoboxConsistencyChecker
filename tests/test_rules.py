@@ -494,15 +494,20 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         ("geburtstag", "2020-05-12 (Halle)"),
         # Review of #140: a date in a <ref> is not part of the value.
         ("karriereende", "2004<ref>Bericht vom 31. Juni 2005</ref>"),
-        # The date rules still read the raw value and skip this one
-        # silently (issue #141); only the absence of a finding is pinned.
-        ("geburtstag", "2004<ref>Bericht vom 31. Juni 2005</ref>"),
         # Review 5 of #140: footnote templates, like <ref>s.
         ("karriereende", "2004{{#tag:ref|Bericht vom 31. Juni 2005}}"),
         ("karriereende", "2004{{FN|31. Juni 2005}}"),
         ("update", "13.01.2017{{efn|31.02.2017}}"),
         # A dash inside a note is not a placeholder.
         ("update", "13.01.2017 – Halle"),
+        # Review 6 of #140: numbers other than a year in a note.
+        ("update", "13.01.2017 (U20)"),
+        ("update", "13.01.2017, 10:00 Uhr"),
+        ("update", "13.01.2017 (Seite 3)"),
+        # Review 6 of #140: HTML entities.
+        ("karriereende", "um 1914&ndash;1918"),
+        ("update", "13.01.2017&#160;(Stand)"),
+        ("update", "13.01.2017&nbsp;(Stand)"),
         # Review of #140: trailing punctuation or a short note.
         ("update", "13.01.2017."),
         ("update", "13.01.2017, Halle"),
@@ -570,6 +575,10 @@ def test_date_values_legitimate_forms_no_finding(field_name, value):
         ("update", "13.01.2017 -"),
         ("karriereende", "1990er –"),
         ("karriereende", "Sommer 2012 (unbek.)"),
+        # Review 6 of #140: a year or day-and-month still makes a note a
+        # second date.
+        ("update", "13.01.2017 (Stand 2018)"),
+        ("update", "13.01.2017 (Stand 2.3.)"),
     ],
 )
 def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):
@@ -619,6 +628,24 @@ def test_date_impossible_leading_date_with_trailing_text_is_flagged(field_name, 
 )
 def test_date_impossible_not_flagged_for_valid_or_trailing_dates(field_name, value):
     assert "date_impossible" not in finding_ids(check({field_name: value}))
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("geburtstag", "1990<ref>Bericht vom 31. Juni 2005</ref>"),
+        ("geburtstag", "2004{{FN|31. Juni 2005}}"),
+        ("nationalkader", "<small>2010</small>"),
+    ],
+)
+def test_date_unparseable_when_rules_skip_a_visibly_fine_value(field_name, value):
+    # Review 6 of #140: readability is decided on the raw value the rules
+    # read, and they skip these (issue #141). Low, not date_impossible,
+    # since the visible value is a fine date. Once #141 makes the rules
+    # read the visible text, these should give no finding at all.
+    findings = check({field_name: value})
+    assert finding_by_id(findings, "date_unparseable").severity == "low"
+    assert "date_impossible" not in finding_ids(findings)
 
 
 @pytest.mark.parametrize("field_name", DATE_FIELDS)
