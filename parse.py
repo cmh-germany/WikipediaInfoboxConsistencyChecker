@@ -4,8 +4,9 @@ date values."""
 
 import calendar
 import re
+import unicodedata
 from collections import namedtuple
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date
 from typing import Any
 
@@ -463,10 +464,6 @@ def _leading_int(text: str) -> int | None:
         return None
 
 
-# What a 'Medaillenspiegel' count may show instead of "0" (besides
-# nothing at all, which the template itself renders as 0): dashes, the
-# usual hand-written way of saying "none", and whitespace like &nbsp;.
-_ZERO_COUNT_CHARS = " \t\n\xa0-–—"
 _STRUCK_OUT_TAGS = frozenset({"s", "del", "strike"})
 _MAX_SHOWN_TOTAL_LENGTH = 60
 
@@ -488,34 +485,56 @@ def _is_struck_out(node: Any) -> bool:
     )
 
 
+def _is_ref(node: Any) -> bool:
+    return (
+        isinstance(node, mwparserfromhell.nodes.Tag)
+        and str(node.tag).strip().lower() == "ref"
+    )
+
+
+def _replace_each(
+    code: Any, matches: Callable[[Any], bool], replacement: Callable[[Any], str]
+) -> Any:
+    """A copy of code with every node that matches replaced, at any
+    nesting depth. One node at a time, since replacing a node also
+    replaces whatever is nested in it."""
+    code = mwparserfromhell.parse(str(code))
+    while node := next((n for n in code.filter(recursive=True) if matches(n)), None):
+        code.replace(node, replacement(node))
+    return code
+
+
 def _count_code(value: Any) -> Any:
     """A copy of a count's wikitext as a reader sees the number: each
     {{formatnum:N}} replaced by N and struck-out text (<s>, <del>,
-    <strike>, i.e. an outdated count like "<s>2</s> 3") dropped, at any
-    nesting depth. One node at a time, since replacing a node also
-    replaces whatever is nested in it."""
-    code = mwparserfromhell.parse(str(value))
-    while node := next(
-        (
-            n
-            for n in code.filter(recursive=True)
-            if _is_struck_out(n) or _formatnum_number(n) is not None
-        ),
-        None,
-    ):
-        code.replace(node, _formatnum_number(node) or "")
-    return code
+    <strike>, i.e. an outdated count like "<s>2</s> 3") dropped."""
+    return _replace_each(
+        value,
+        lambda n: _is_struck_out(n) or _formatnum_number(n) is not None,
+        lambda n: _formatnum_number(n) or "",
+    )
+
+
+def _is_dash_only(text: str) -> bool:
+    """Whether text holds at least one dash (any Unicode dash, or the
+    minus sign) and otherwise only blanks (including &nbsp;): the usual
+    hand-written way of saying "none"."""
+    has_dash = False
+    for char in text:
+        if unicodedata.category(char) == "Pd" or char == "−":
+            has_dash = True
+        elif not char.isspace():
+            return False
+    return has_dash
 
 
 def _has_placeholder(code: Any) -> bool:
     """Whether a count without visible text still says something, outside
     its <ref>s: a template like {{?}} or {{k.A.}} (other than the {{0}}
     spacer and citation templates, see _HIDDEN_TEMPLATES) or a non-empty
-    comment ("<!-- unbekannt -->"). Such a count means "unknown", not 0."""
-    code = mwparserfromhell.parse(str(code))
-    for ref in list(code.filter_tags(recursive=False)):
-        if str(ref.tag).strip().lower() == "ref":
-            code.remove(ref)
+    comment ("<!-- unbekannt -->"). Such a count means "unknown", not 0,
+    while a lone <ref> is an empty count with a source."""
+    code = _replace_each(code, _is_ref, lambda _node: "")
     return any(
         not _is_hidden_template(tmpl.name) for tmpl in code.filter_templates()
     ) or any(comment.contents.strip() for comment in code.filter_comments())
@@ -528,16 +547,18 @@ def _declared_total(value: Any) -> int | str:
     _count_code), so a ref, comment, link, <small>, {{formatnum:}} or an
     HTML entity around it doesn't matter. Only a whole number at the
     start counts; text after it is ignored ("3 (+1)", "3*"), as an
-    annotation of that number. No visible text or only dashes mean 0,
-    unless the count holds a placeholder (see _has_placeholder).
-    Anything else ("viele", "{{?}}", a digit run too long for int()) is
-    returned as its raw wikitext, shortened, so a caller can say the
-    total isn't a number instead of treating it as 0 (issue #27)."""
+    annotation of that number. Visible dashes alone mean 0, whatever
+    surrounds them (see _is_dash_only); so does no visible text at all,
+    as the template shows it, unless the count holds a placeholder (see
+    _has_placeholder). Anything else ("viele", "{{?}}", a digit run too
+    long for int()) is returned as its raw wikitext, shortened, so a
+    caller can say the total isn't a number instead of treating it as 0
+    (issue #27)."""
     code = _count_code(value)
     text = _plain_text(code).strip()
     if (number := _leading_int(text)) is not None:
         return number
-    if not text.strip(_ZERO_COUNT_CHARS) and not _has_placeholder(code):
+    if _is_dash_only(text) or (not text and not _has_placeholder(code)):
         return 0
     raw = str(value).strip()
     if len(raw) > _MAX_SHOWN_TOTAL_LENGTH:
