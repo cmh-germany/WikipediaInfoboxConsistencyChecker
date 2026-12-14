@@ -131,6 +131,66 @@ genuinely doesn't apply.
   (requires `pytest-cov`, see `requirements-dev.txt`). Argument-parsing
   boilerplate and `__main__` guards don't need to be chased for coverage's
   own sake — focus on the logic that decides what's flagged and how.
+  Coverage is a floor, not proof of good tests: see below.
+
+### Test design
+
+Good tests matter more than many tests. This tool's value is that it
+flags real errors and stays quiet on correct articles, so a test that
+can't fail, or that runs on data the tool never meets, is worse than no
+test: it gives false confidence. Line coverage says nothing about this
+(a real bug once hid behind 100% coverage of `rules.py`, see #147).
+
+* **Every test must be able to fail.** When you write a test, break the
+  code it covers on purpose (delete the check, flip the comparison) and
+  confirm the test fails; then restore it. Watch for inputs that make
+  the assertion true anyway, e.g. an empty existence map that can't
+  flag anything, or a value parsed differently than the test name
+  claims (`"2026-08"` is a year, not a month).
+* **Test both sides.** Every rule and every branch needs at least one
+  case where it fires and one realistic near-miss where it doesn't (a
+  different status, the same value in trailing context, a similar
+  category name). For thresholds, test just inside and just outside
+  each limit.
+* **Use realistic data.**
+  * Prefer real wikitext: the snapshots in `tests/fixtures/` (each with
+    its revision id and capture date, so it can be checked against the
+    live article), or values copied from real articles. Mark such
+    values in parametrize lists (`# real: <article>`), so nobody drops
+    them as hypothetical.
+  * Hand-written inputs must look like what editors actually write
+    (refs, `<small>`, templates, wikilinks around values), not just the
+    clean textbook form.
+  * Synthetic `Finding`s must be ones the code can produce: real rule
+    id, its real severity and params. Better: get them from
+    `run_all_checks` on realistic params. Never feed in values the
+    parser can't produce (e.g. empty strings, which `extract_params`
+    drops).
+  * Clearly label adversarial inputs (huge digit runs, control
+    characters) as robustness tests.
+* **Assert precisely.** Check exactly what the test is about: the full
+  set of rule ids where unrelated findings would be a bug, the exact
+  exit code, the message where the message is the subject. Avoid weak
+  checks like `result != EXIT_ERROR` or a bare `SystemExit`, and don't
+  rely on sort order (`findings[0]`); use a lookup by rule id. Don't
+  assert on incidental console wording in tests about something else.
+* **Don't repeat yourself.**
+  * Test each behaviour once, at the lowest level that owns it: the
+    full matrix of input forms in `test_parse.py`, and in
+    `test_rules.py` one representative case per kind of input, showing
+    the rule uses the parsed value.
+  * Use `@pytest.mark.parametrize` instead of near-identical test
+    functions, and don't add a test that checks nothing an existing one
+    doesn't already check.
+  * Put shared setup (fake fetch responses, sample drafts, stubs) in
+    one helper or fixture, never in copied `monkeypatch.setattr` blocks.
+* **Keep tests isolated and deterministic.** No real network calls, no
+  reading or writing the real `cache.json` or `suppressions.json`, and a
+  fixed `today` for anything date-based. A missing stub should make the
+  test fail, not quietly reach Wikipedia or the developer's files.
+* **Comments say what a case covers, not when it was added.** Write
+  "footnotes are ignored", not "Review 5 of #140"; the history is in
+  git.
 
 ## CLI Design
 
