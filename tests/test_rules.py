@@ -1184,6 +1184,19 @@ def test_medal_count_mismatch_is_flagged():
     assert "medal_count_mismatch" in finding_ids(findings)
 
 
+def test_medal_count_mismatch_compares_omitted_bronze_to_zero() -> None:
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Olympische Spiele"
+            "|Gold|2012 London|100 m|Bronze|2016 Rio|100 m|Bronze|2020 Tokio|100 m}}"
+        ),
+        "Medaillenspiegel": "{{Medaillenspiegel|Olympische Spiele|1|0}}",
+    }
+    messages = [f.message for f in check(params) if f.rule_id == "medal_count_mismatch"]
+    assert len(messages) == 1
+    assert "bronze 2 vs. 0" in messages[0]
+
+
 def test_medal_count_mismatch_huge_digit_run_does_not_crash():
     # Python 3.11+'s int() refuses digit runs beyond a fixed length
     # (sys.get_int_max_str_digits(), 4300 by default) and raises

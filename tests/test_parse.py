@@ -520,10 +520,24 @@ def test_medal_totals_by_category_real_bolt(bolt_params):
     }
 
 
-def test_medal_totals_by_category_skips_incomplete_call():
-    # Deliberately incorrect/incomplete data: a Medaillenspiegel call
-    # missing the bronze count (only 3 positional args instead of 4).
-    value = "{{Medaillenspiegel|Olympische Spiele|8|0}}"
+@pytest.mark.parametrize(
+    ("counts", "expected"),
+    [
+        ("8", (8, 0, 0)),
+        ("8|2", (8, 2, 0)),
+        ("4=2", (0, 0, 2)),
+    ],
+)
+def test_medal_totals_by_category_defaults_missing_counts_to_zero(
+    counts: str, expected: tuple[int, int, int]
+) -> None:
+    value = f"{{{{Medaillenspiegel|Olympische Spiele|{counts}}}}}"
+    entry = parse.medal_totals_by_category(value)["olympischespiele"]
+    assert (entry["gold"], entry["silber"], entry["bronze"]) == expected
+
+
+def test_medal_totals_by_category_skips_label_without_counts() -> None:
+    value = "{{Medaillenspiegel|Olympische Spiele}}"
     assert parse.medal_totals_by_category(value) == {}
 
 
