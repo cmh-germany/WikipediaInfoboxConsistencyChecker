@@ -611,9 +611,10 @@ def medal_totals_by_category(value):
     first positional argument as the category label. Returns
     {category_key: {"label": str, "gold": n, "silber": n, "bronze": n}},
     same shape as medal_counts_by_category so the two can be compared
-    key by key. A count that isn't a number (see _declared_total) is
-    kept as its raw text (a str) rather than an int, so it never poses
-    as a declared 0."""
+    key by key. Missing counts contribute zero, but calls with no
+    counts at all are skipped. A non-numeric count (see _declared_total)
+    is kept as its raw text (a str) rather than an int, so it never
+    poses as a declared 0."""
     result: dict[str, dict[str, Any]] = {}
     if not value:
         return result
@@ -621,20 +622,24 @@ def medal_totals_by_category(value):
     for tmpl in code.filter_templates(recursive=True):
         if _normalize_template_name(tmpl.name) != "medaillenspiegel":
             continue
-        positional = _positional_params(tmpl)
-        if len(positional) < 4:
+        # Keep the parameter numbers: e.g. 4=2 declares bronze even
+        # when the gold and silver counts are missing.
+        counts = {
+            color: tmpl.get(number).value
+            for number, color in (("2", "gold"), ("3", "silber"), ("4", "bronze"))
+            if tmpl.has(number)
+        }
+        if not counts or not tmpl.has("1"):
             continue
-        label = str(positional[0].value).strip()
+        label = str(tmpl.get("1").value).strip()
         if not label:
             continue
         key = normalize_competition_name(label)
         entry = result.setdefault(
             key, {"label": label, "gold": 0, "silber": 0, "bronze": 0}
         )
-        for color, param in zip(
-            ("gold", "silber", "bronze"), positional[1:4], strict=True
-        ):
-            total = _declared_total(param.value)
+        for color, count in counts.items():
+            total = _declared_total(count)
             # A competition listed twice adds up, unless one of its
             # counts isn't a number: then the sum isn't either.
             if isinstance(entry[color], str):
