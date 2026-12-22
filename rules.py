@@ -29,6 +29,7 @@ from parse import (
     parse_date,
     parse_leading_date,
     plain_date_text,
+    text_without_refs,
     visible_text,
 )
 
@@ -703,7 +704,12 @@ def check_national_squad_before_birth(ctx):
 # ---------------------------------------------------------------------
 
 
-def check_height_weight_plausibility(ctx):
+def check_height_weight_plausibility(ctx: Context) -> list[Finding]:
+    """Checks groesse/gewicht as a plain number in a plausible range.
+    The comma check reads the value without <ref>s, footnote templates
+    and comments (parse.text_without_refs): a citation appended to a fine
+    number ("185<ref>... abgerufen am 3. Mai 2019</ref>") often has a
+    comma, which is no decimal comma in the value."""
     findings = []
     for field_name, label, unit, lo, hi in (
         ("groesse", "height", "cm", 100, 250),
@@ -712,7 +718,8 @@ def check_height_weight_plausibility(ctx):
         raw = ctx.get(field_name)
         if not raw:
             continue
-        if "," in raw:
+        text = text_without_refs(raw)
+        if "," in text:
             findings.append(
                 Finding(
                     f"{label}_comma_format",
@@ -787,16 +794,25 @@ def _is_parser_function(template_name: str) -> bool:
     return template_name.startswith("#") or ":" in template_name
 
 
+def _nation_template_names(nation: str) -> list[str]:
+    """The {{...}} calls in a 'nation' value, without those in a <ref> or
+    a footnote/citation template ("{{GER}}<ref>{{Internetquelle|...}}
+    </ref>" -> ["GER"]; see parse.text_without_refs): a citation's
+    templates are no nation codes."""
+    return extract_template_names(text_without_refs(nation))
+
+
 def nation_codes_to_check(nation):
     """Returns the template-name candidates worth existence-checking for
     a raw 'nation' field value: extracted {{XXX}} calls (minus parser
-    functions and magic words), or the value itself if it looks like a
+    functions and magic words, and templates in footnotes, see
+    _nation_template_names), or the value itself if it looks like a
     bare ISO-3166-1-style code. Shared between check_nation_code and the
     scan/check drivers, which need the same list to pre-fetch Vorlage:
     existence via the API (see nation_template_titles)."""
     if not nation:
         return []
-    if template_names := extract_template_names(nation):
+    if template_names := _nation_template_names(nation):
         return [name for name in template_names if not _is_parser_function(name)]
     if _BARE_NATION_CODE_RE.match(nation):
         return [nation]
@@ -862,7 +878,7 @@ def check_nation_code(ctx):
         return []
 
     codes = nation_codes_to_check(nation)
-    if not codes and extract_template_names(nation):
+    if not codes and _nation_template_names(nation):
         # Only parser functions/magic words ("{{lc:GER}}"): a {{...}}
         # call like any other, but nothing to look up.
         return []

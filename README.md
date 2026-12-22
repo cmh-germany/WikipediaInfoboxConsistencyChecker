@@ -704,6 +704,14 @@ any capitalization) exactly like its single-letter code, so e.g.
 `status=verstorben` without a death date is still reported; the spelling
 itself is flagged separately as `status_code_spelled_out`.
 
+`height_comma_format` / `weight_comma_format` only look at the value
+itself: a comma inside a `<ref>` footnote (`185<ref>... abgerufen am 3.
+Mai 2019</ref>`, also a self-closing `<ref name="..." />`), a footnote
+template (`{{FN|...}}`, `{{#tag:ref|...}}`, ...) or a comment is ignored,
+while a decimal comma is reported with or without a footnote after it
+(`1,85<ref>...</ref>`). A comma in other visible text after the number
+(`185 <small>(2019, laut Verband)</small>`) still counts.
+
 The date fields (`geburtstag`, `sterbedatum`, `karriereende`,
 `nationalkader`, `update`) are read as described under
 [Known Limitations](#known-limitations). A non-empty value that none of
@@ -964,7 +972,14 @@ documented there keeps working.
   template exists, so short lowercase words like `ohne` or `frei` stay
   low-severity format deviations rather than unknown codes. Parser
   functions and magic words (`{{lc:GER}}`, `{{#if:...}}`) aren't checked
-  at all, since they aren't templates with a page of their own.
+  at all, since they aren't templates with a page of their own. Templates
+  inside a `<ref>` or a footnote/citation template
+  (`{{GER}}<ref>{{Internetquelle|...}}</ref>`) aren't nation codes and
+  aren't looked up either, so a plain-text value with such a citation
+  (`Kenia<ref>{{Internetquelle|...}}</ref>`) is a format deviation like
+  any other. A bare code followed by a footnote (`KEN<ref>...</ref>`)
+  is still treated as plain text: the infobox looks up the whole value,
+  footnote included, so it most likely can't show a flag for it.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look

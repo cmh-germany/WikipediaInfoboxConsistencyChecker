@@ -326,11 +326,15 @@ def extract_implausible_medal_years(value: str) -> list[int]:
     ]
 
 
-def _text_without_refs(value: Any) -> str:
-    """The visible text of a date value (see plain_date_text), without
-    <ref>...</ref> footnotes, footnote/citation
-    templates ("{{#tag:ref|...}}", "{{FN|...}}", see _HIDDEN_TEMPLATES)
-    and HTML comments, also nested ones ("<small><ref>...</ref></small>")."""
+def text_without_refs(value: Any) -> str:
+    """A field value without <ref>...</ref> and <ref ... /> footnotes,
+    footnote/citation templates ("{{#tag:ref|...}}", "{{FN|...}}", see
+    _HIDDEN_TEMPLATES) and HTML comments, also nested ones
+    ("<small><ref>...</ref></small>"), with links rendered down to their
+    display text (see visible_text). For rules that check the value
+    itself, so a citation appended to it ("185<ref>... abgerufen am 3.
+    Mai 2019</ref>") can't trigger a finding. Other tags and templates
+    are kept as written; plain_date_text builds on this for dates."""
     code = mwparserfromhell.parse(str(value))
     while hidden := next(
         (
@@ -791,7 +795,7 @@ def plain_date_text(value: str) -> str:
     values of an article."""
     if not value:
         return ""
-    text = html.unescape(_HTML_TAG_RE.sub(" ", _text_without_refs(value)))
+    text = html.unescape(_HTML_TAG_RE.sub(" ", text_without_refs(value)))
     return " ".join(text.split())
 
 
