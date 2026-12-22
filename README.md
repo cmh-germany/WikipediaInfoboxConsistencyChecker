@@ -972,7 +972,14 @@ documented there keeps working.
   template exists, so short lowercase words like `ohne` or `frei` stay
   low-severity format deviations rather than unknown codes. Parser
   functions and magic words (`{{lc:GER}}`, `{{#if:...}}`) aren't checked
-  at all, since they aren't templates with a page of their own.
+  at all, since they aren't templates with a page of their own. Templates
+  inside a `<ref>` or a footnote/citation template
+  (`{{GER}}<ref>{{Internetquelle|...}}</ref>`) aren't nation codes and
+  aren't looked up either, so a plain-text value with such a citation
+  (`Kenia<ref>{{Internetquelle|...}}</ref>`) is a format deviation like
+  any other. A bare code followed by a footnote (`KEN<ref>...</ref>`)
+  is still treated as plain text: the infobox looks up the whole value,
+  footnote included, so it most likely can't show a flag for it.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look

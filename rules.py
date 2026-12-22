@@ -794,16 +794,25 @@ def _is_parser_function(template_name: str) -> bool:
     return template_name.startswith("#") or ":" in template_name
 
 
+def _nation_template_names(nation: str) -> list[str]:
+    """The {{...}} calls in a 'nation' value, without those in a <ref> or
+    a footnote/citation template ("{{GER}}<ref>{{Internetquelle|...}}
+    </ref>" -> ["GER"]; see parse.text_without_refs): a citation's
+    templates are no nation codes."""
+    return extract_template_names(text_without_refs(nation))
+
+
 def nation_codes_to_check(nation):
     """Returns the template-name candidates worth existence-checking for
     a raw 'nation' field value: extracted {{XXX}} calls (minus parser
-    functions and magic words), or the value itself if it looks like a
+    functions and magic words, and templates in footnotes, see
+    _nation_template_names), or the value itself if it looks like a
     bare ISO-3166-1-style code. Shared between check_nation_code and the
     scan/check drivers, which need the same list to pre-fetch Vorlage:
     existence via the API (see nation_template_titles)."""
     if not nation:
         return []
-    if template_names := extract_template_names(nation):
+    if template_names := _nation_template_names(nation):
         return [name for name in template_names if not _is_parser_function(name)]
     if _BARE_NATION_CODE_RE.match(nation):
         return [nation]
@@ -869,7 +878,7 @@ def check_nation_code(ctx):
         return []
 
     codes = nation_codes_to_check(nation)
-    if not codes and extract_template_names(nation):
+    if not codes and _nation_template_names(nation):
         # Only parser functions/magic words ("{{lc:GER}}"): a {{...}}
         # call like any other, but nothing to look up.
         return []
