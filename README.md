@@ -1029,11 +1029,12 @@ documented there keeps working.
   target, since its year needn't be the event's (`[[Universiade#Vorläufer-Veranstaltungen
   vor 1959|Paris 1957]]`). Links made by a flag template
   (`{{CAN|Olympische Sommerspiele 1976|2=1976 Montreal}}`) aren't
-  checked, and neither is whether the place fits the event. An event held
-  later than its official name says is expected to be shown with its
-  official year (`Tokio 2020`, `Hangzhou 2022`), as articles usually do;
-  `[[Olympische Sommerspiele 2020|Tokio 2021]]` is reported and can be
-  suppressed (see `suppressions.json`).
+  checked, and neither is whether the place fits the event. The Olympic
+  and Paralympic Games of 2020 were held in 2021, so both `Tokio 2020`
+  and `Tokio 2021` are accepted for them. Any other postponed event is
+  expected to be shown with its official year (`Hangzhou 2022`), as
+  articles usually do; the year it was really held in is reported and can
+  be suppressed (see `suppressions.json`).
 * Each `{{Medaillen Sommersport|...}}` medal takes exactly three values
   (color, year/place, discipline), as its documentation requires. An
   entry with only some of them, e.g. a truncated last entry (`Gold |
@@ -1172,8 +1173,9 @@ are genuine mismatches, e.g. `[[Olympische Sommerspiele
 1912/Leichtathletik|Stockholm 2012]]`. The review led to ignoring
 section anchors (one false positive) and to not reading an event's
 subpage (`... 1978/4 × 100 m der Frauen`) as a season. Postponed events
-are shown with their official year throughout the sample (`Tokio 2020`,
-`Hangzhou 2022`), so they need no exception.
+are shown with their official year in all medal entries of the sample
+(`Tokio 2020`, `Hangzhou 2022`); the exception for `Tokio 2021` is a
+precaution and changes none of the 25 findings.
 
 **`medal_entry_incomplete` (issue #25):** validated against the same
 1,473 cached articles, with 3,466 `{{Medaillen Sommersport}}` calls in

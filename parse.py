@@ -379,6 +379,26 @@ def _only_year(text: str) -> int | None:
     return int(years.pop()) if len(years) == 1 else None
 
 
+# Events held in another year than their official name says, as (start of
+# the article title, lowercased) -> year held. Showing either year is
+# correct.
+_POSTPONED_EVENTS = {
+    "olympische sommerspiele 2020": 2021,
+    "olympische spiele 2020": 2021,
+    "sommer-paralympics 2020": 2021,
+}
+
+
+def _is_postponed_event(target: str, shown_year: int) -> bool:
+    """Whether a link target (or the event it is a subpage of) is a
+    postponed event and shown_year the year it was really held in."""
+    title = target.replace("_", " ").lower()
+    return any(
+        title.startswith(event) and shown_year == year_held
+        for event, year_held in _POSTPONED_EVENTS.items()
+    )
+
+
 def extract_medal_link_mismatches(value: str) -> list[MedalLinkMismatch]:
     """The medal entries whose year/place link leads to another year than
     the entry shows ("[[Leichtathletik-Europameisterschaften 1980|Prag
@@ -386,10 +406,11 @@ def extract_medal_link_mismatches(value: str) -> list[MedalLinkMismatch]:
     the one next to the link ("[[... 1980|Prag]] 1978"), but only if the
     entry has no other link that year could belong to.
 
-    Skips anything ambiguous rather than guess (see _only_year). A
-    target's section anchor is ignored, since a year there needn't be the
-    event's ("[[Universiade#Vorläufer-Veranstaltungen vor 1959|Paris
-    1957]]")."""
+    Skips anything ambiguous rather than guess (see _only_year), and
+    postponed events shown with the year they were held in
+    ("[[Olympische Sommerspiele 2020|Tokio 2021]]"). A target's section
+    anchor is ignored, since a year there needn't be the event's
+    ("[[Universiade#Vorläufer-Veranstaltungen vor 1959|Paris 1957]]")."""
     mismatches: list[MedalLinkMismatch] = []
     for entry in _iter_medal_entries(value):
         year_place = entry[1].value
@@ -402,7 +423,9 @@ def extract_medal_link_mismatches(value: str) -> list[MedalLinkMismatch]:
             shown_year = _only_year(_plain_text(link.text))
             if shown_year is None and len(links) == 1:
                 shown_year = _only_year(_plain_text(year_place))
-            if target_year is None or shown_year is None or target_year == shown_year:
+            if target_year is None or shown_year is None:
+                continue
+            if shown_year == target_year or _is_postponed_event(target, shown_year):
                 continue
             shown = " | ".join(
                 " ".join(_plain_text(param.value).split()) for param in entry
