@@ -869,6 +869,111 @@ def test_career_end_before_national_squad_real_drechsler_no_finding(
 
 
 # ---------------------------------------------------------------------
+# karriereende / nationalkader in the future
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("karriereende", "3. August 2026"),  # first day beyond the slack
+        ("karriereende", "September 2026"),
+        ("karriereende", "2027"),
+        ("karriereende", "2042<ref>Interview, abgerufen am 2. März 2015</ref>"),
+        ("karriereende", "2027/28"),
+        ("karriereende", "2024 (Halle), 2027 (Freiluft)"),
+        ("karriereende", "2004 (Comeback 2008, endgültig 2042)"),
+        ("nationalkader", "3. August 2026"),
+        ("nationalkader", "2027"),
+        ("nationalkader", "2042 {{SVN}}"),
+        ("nationalkader", "2027/28"),
+        # A past date in trailing context doesn't make the start past.
+        ("nationalkader", "2042 (bis 1. Januar 2013 für Ghana)"),
+    ],
+)
+def test_future_career_end_or_national_squad_is_flagged(field_name, value):
+    rule_id, label = {
+        "karriereende": ("career_end_in_future", "Career end"),
+        "nationalkader": ("national_squad_in_future", "National squad start"),
+    }[field_name]
+    findings = check({field_name: value})
+    assert finding_ids(findings) == {rule_id}
+    finding = finding_by_id(findings, rule_id)
+    assert finding.severity == "high"
+    assert finding.params == [field_name]
+    assert finding.message == f"{label} ({value}) is in the future."
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        # Time-zone slack, and the current month, year and season.
+        ("karriereende", "2. August 2026"),
+        ("karriereende", "August 2026"),
+        ("karriereende", "2026"),
+        ("karriereende", "2026/27"),
+        # A future year outside the visible value.
+        ("karriereende", "2024<ref>Abgerufen am 2. März 2042</ref>"),
+        ("karriereende", "2024 <!-- 1. Mai 2042? -->"),
+        # Unclear which year counts, or not the career end's own date.
+        ("karriereende", "2014 bzw. 2042"),
+        ("karriereende", "2024 (Trainer ab 1. Januar 2027)"),
+        ("nationalkader", "2. August 2026"),
+        ("nationalkader", "2026"),
+        ("nationalkader", "2026/27"),
+        ("nationalkader", "2013 (1999–2013: Ghana)"),  # real: Ignisious Gaisah
+        ("nationalkader", "2013<ref>Abgerufen am 2. März 2042</ref>"),
+        # Only the start counts, not a range's end or trailing context.
+        ("nationalkader", "2024–2028"),
+        ("nationalkader", "2010 (ab 1. Januar 2027 für Deutschland)"),
+    ],
+)
+def test_career_end_or_national_squad_not_in_future_no_finding(field_name, value):
+    assert finding_ids(check({field_name: value})) == set()
+
+
+def test_future_national_squad_not_also_reported_against_career_end():
+    # Every past career end is before a mistyped 2042.
+    params = {"nationalkader": "2042", "karriereende": "2012"}
+    assert finding_ids(check(params)) == {"national_squad_in_future"}
+
+
+@pytest.mark.parametrize(
+    ("status", "status_rule_id"),
+    [
+        ("a", "career_end_despite_active"),
+        ("u", "career_end_with_unknown_status"),
+        ("p", "career_end_despite_paused"),
+    ],
+)
+def test_status_is_compared_only_with_a_career_end_to_date(status, status_rule_id):
+    # Someone retiring next year is still active today.
+    params = {"status": status, "karriereende": "2027"}
+    assert finding_ids(check(params)) == {"career_end_in_future"}
+    # The current year isn't in the future, and an unclear value may not be.
+    for career_end in ("2026", "2014 bzw. 2042"):
+        params = {"status": status, "karriereende": career_end}
+        assert finding_ids(check(params)) == {status_rule_id}
+
+
+@pytest.mark.parametrize(
+    ("params", "rule_id"),
+    [
+        ({"karriereende": "2027"}, "career_end_in_future"),
+        ({"nationalkader": "2027"}, "national_squad_in_future"),
+        (
+            {"medaillen": "{{Medaillen Sommersport|Gold|2027 Peking|100 m}}"},
+            "medal_year_in_future",
+        ),
+    ],
+)
+def test_next_year_is_tolerated_only_on_new_years_eve(params, rule_id):
+    # On 31 December it may already be next year in Germany.
+    assert finding_ids(check(params, today=date(2026, 12, 31))) == set()
+    assert finding_ids(check(params, today=date(2026, 12, 30))) == {rule_id}
+
+
+# ---------------------------------------------------------------------
 # groesse / gewicht
 # ---------------------------------------------------------------------
 
@@ -1731,6 +1836,66 @@ def test_medal_year_rules_ignore_implausible_year():
         ),
     }
     assert finding_ids(check(params)) == {"medal_year_implausible"}
+
+
+# real: Owen Ansah
+_ANSAH_RELAY_MEDALS = (
+    "{{Medaillen Sommersport | Wo = World Athletics Relays\n"
+    "| Gold | [[World Athletics Relays 2021|Chorzów 2021]] | 4 × 200 m\n"
+    "| Bronze | [[World Athletics Relays 2026|2026 Gaborone]] | 4 × 100 m }}"
+)
+
+
+def test_medal_year_in_future_is_flagged():
+    findings = check({"medaillen": _ANSAH_RELAY_MEDALS}, today=date(2025, 8, 1))
+    assert finding_ids(findings) == {"medal_year_in_future"}
+    finding = finding_by_id(findings, "medal_year_in_future")
+    assert finding.severity == "high"
+    assert finding.params == ["medaillen"]
+    assert finding.message == "Medal entry year 2026 is in the future."
+
+
+def test_medal_year_current_year_no_finding():
+    assert finding_ids(check({"medaillen": _ANSAH_RELAY_MEDALS})) == set()
+
+
+def test_several_future_medal_years_in_one_finding():
+    # Each year is named once; one after 2099 belongs to the other rule.
+    entries = "|".join(
+        f"Gold|{year} Peking|100 m" for year in (2042, 2008, 2031, 2042, 2099, 2100)
+    )
+    findings = check({"medaillen": f"{{{{Medaillen Sommersport|{entries}}}}}"})
+    assert sorted(f.rule_id for f in findings) == [
+        "medal_year_implausible",
+        "medal_year_in_future",
+    ]
+    assert finding_by_id(findings, "medal_year_in_future").message == (
+        "Medal entry years 2031, 2042, 2099 are in the future."
+    )
+    assert "year 2100 is" in finding_by_id(findings, "medal_year_implausible").message
+
+
+@pytest.mark.parametrize(
+    ("birth", "career_end", "other_year", "other_rule_ids"),
+    [
+        # Only the valid medal counts, and it's fine.
+        ("1990-01-01", "2010", 2008, set()),
+        # It still counts where it's wrong itself.
+        ("1990-01-01", "2010", 2012, {"career_end_before_medal"}),
+        ("1990-01-01", "2010", 1985, {"medal_before_birth"}),
+        ("1990-01-01", "2010", 1996, {"medal_implausibly_young"}),
+        # No valid medal at all; a 2027 one would make a child of 7.
+        ("2020-01-01", "", 2027, set()),
+    ],
+)
+def test_medal_year_rules_ignore_future_year(
+    birth, career_end, other_year, other_rule_ids
+):
+    params = {
+        "geburtstag": birth,
+        **_career_end_and_medals(career_end, 2042, other_year),
+    }
+    assert finding_ids(check(params)) == {"medal_year_in_future"} | other_rule_ids
 
 
 def test_medal_years_real_bolt_plausible_no_finding(bolt_params):

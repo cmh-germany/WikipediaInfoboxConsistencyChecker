@@ -1486,6 +1486,29 @@ def test_latest_career_end_year(value, expected):
 
 
 @pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("12. August 2017", (date(2017, 8, 12), date(2017, 8, 12))),  # real: Usain Bolt
+        ("2004", (date(2004, 1, 1), date(2004, 12, 31))),
+        # A season spans both its years, also across a century.
+        ("2004/05", (date(2004, 1, 1), date(2005, 12, 31))),
+        ("1999/00", (date(1999, 1, 1), date(2000, 12, 31))),
+        # The later of two ends keeps its own precision.
+        ("2004 (Halle), Mai 2006 (Freiluft)", (date(2006, 5, 1), date(2006, 5, 31))),
+        ("Mai 2006 (Freiluft), 2004 (Halle)", (date(2006, 5, 1), date(2006, 5, 31))),
+        (
+            "2004 (Comeback 2008, endgültig 2012)",
+            (date(2012, 1, 1), date(2012, 12, 31)),
+        ),
+        # Robustness: the season's second year is beyond datetime.date.
+        ("9999/00", None),
+    ],
+)
+def test_latest_career_end_range(value, expected):
+    assert parse.latest_career_end_range(value) == expected
+
+
+@pytest.mark.parametrize(
     "value",
     [
         "",
