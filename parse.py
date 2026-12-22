@@ -386,6 +386,7 @@ _POSTPONED_EVENTS = {
     "olympische sommerspiele 2020": 2021,
     "olympische spiele 2020": 2021,
     "sommer-paralympics 2020": 2021,
+    "asienspiele 2022": 2023,
 }
 
 
