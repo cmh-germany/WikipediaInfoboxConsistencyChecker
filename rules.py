@@ -598,8 +598,22 @@ def check_date_values(ctx: Context) -> list[Finding]:
     return findings
 
 
+def _has_career_end_to_date(ctx: Context) -> bool:
+    """Whether a career end is given that isn't in the future. The status
+    checks below skip a future one: until then, any of these statuses can
+    be right (an athlete retiring next year is still active), and
+    career_end_in_future already reports the date. A value whose year is
+    unclear counts as given."""
+    career_end = latest_career_end_range(ctx.get("karriereende"))
+    if career_end and _is_in_future(ctx, career_end):
+        return False
+    return bool(ctx.get("karriereende"))
+
+
 def check_career_end_despite_active(ctx: Context) -> list[Finding]:
-    if _status_code(ctx) == "a" and ctx.get("karriereende"):
+    """Flags a career end given while status is 'a' (active), unless it's
+    in the future; see the comment below for the other codes."""
+    if _status_code(ctx) == "a" and _has_career_end_to_date(ctx):
         return [
             Finding(
                 "career_end_despite_active",
@@ -611,7 +625,8 @@ def check_career_end_despite_active(ctx: Context) -> list[Finding]:
     return []
 
 
-# How each status code relates to a given career end (karriereende):
+# How each status code relates to a given career end (karriereende) that
+# isn't in the future (see _has_career_end_to_date):
 # * 'a' (active) contradicts it outright -> check_career_end_despite_active.
 # * 'u' (unknown) and 'p' (paused) don't fit a known career end -> the two
 #   low-severity checks below; usually just a status nobody updated.
@@ -635,7 +650,7 @@ def _final_status_hint(ctx: Context) -> str:
 def check_career_end_with_unknown_status(ctx: Context) -> list[Finding]:
     """Flags a career end given while status is 'u' (unknown), spelled-out
     "unbekannt" included; see the comment above for the other codes."""
-    if _status_code(ctx) == "u" and ctx.get("karriereende"):
+    if _status_code(ctx) == "u" and _has_career_end_to_date(ctx):
         return [
             Finding(
                 "career_end_with_unknown_status",
@@ -656,7 +671,7 @@ def check_career_end_despite_paused(ctx: Context) -> list[Finding]:
     """Flags a career end given while status is 'p' (paused), spelled-out
     "pausierend" included: a pause implies a planned return, which a
     career end rules out. See the comment above for the other codes."""
-    if _status_code(ctx) == "p" and ctx.get("karriereende"):
+    if _status_code(ctx) == "p" and _has_career_end_to_date(ctx):
         return [
             Finding(
                 "career_end_despite_paused",

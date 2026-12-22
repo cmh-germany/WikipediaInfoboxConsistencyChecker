@@ -726,7 +726,10 @@ one. Future medal years are left out of `medal_before_birth`,
 `medal_implausibly_young` and `career_end_before_medal`, and a future
 squad start out of `career_end_before_national_squad`, so one typo isn't
 reported twice; medal years after 2099 are `medal_year_implausible`
-instead.
+instead. For the same reason, a future `karriereende` isn't compared with
+the status (`career_end_despite_active`, `career_end_with_unknown_status`,
+`career_end_despite_paused`): until that date, the athlete may well still
+be active.
 
 The date fields (`geburtstag`, `sterbedatum`, `karriereende`,
 `nationalkader`, `update`) are read as described under
