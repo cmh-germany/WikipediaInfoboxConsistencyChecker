@@ -536,8 +536,20 @@ def test_medal_totals_by_category_defaults_missing_counts_to_zero(
     assert (entry["gold"], entry["silber"], entry["bronze"]) == expected
 
 
-def test_medal_totals_by_category_skips_label_without_counts() -> None:
-    value = "{{Medaillenspiegel|Olympische Spiele}}"
+@pytest.mark.parametrize(
+    "value",
+    [
+        # A label without counts may be unfinished.
+        "{{Medaillenspiegel|Olympische Spiele}}",
+        # Counts without a label (parameter 1 missing or empty) can't be
+        # matched to a competition.
+        "{{Medaillenspiegel|2=1}}",
+        "{{Medaillenspiegel|1=|2=1}}",
+    ],
+)
+def test_medal_totals_by_category_skips_call_without_label_or_counts(
+    value: str,
+) -> None:
     assert parse.medal_totals_by_category(value) == {}
 
 

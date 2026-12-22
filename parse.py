@@ -608,7 +608,7 @@ def medal_totals_by_category(value):
     """Groups the declared Gold/Silber/Bronze totals from a
     'Medaillenspiegel' field by competition, using each
     {{Medaillenspiegel|Art der Medaillen|Gold|Silber|Bronze}} call's
-    first positional argument as the category label. Returns
+    parameter 1 (also when written as 1=...) as the category label. Returns
     {category_key: {"label": str, "gold": n, "silber": n, "bronze": n}},
     same shape as medal_counts_by_category so the two can be compared
     key by key. Missing counts contribute zero, but calls with no
