@@ -407,6 +407,10 @@ def test_extract_medal_years_huge_digit_param_name_does_not_crash():
             1996,
         ),
         ("[[:en:1996 Summer Olympics|Sydney 2000]]", 2000, 1996),
+        # Only 2021 is accepted for the postponed 2020 Games, and only there.
+        ("[[Olympische Sommerspiele 2020/Leichtathletik|Tokio 2022]]", 2022, 2020),
+        ("[[Olympische Sommerspiele 2016/Leichtathletik|Tokio 2021]]", 2021, 2016),
+        ("[[Leichtathletik-Europameisterschaften 2020|Paris 2021]]", 2021, 2020),
     ],
 )
 def test_medal_link_mismatch_is_extracted(year_place, shown_year, target_year):
@@ -426,6 +430,11 @@ def test_medal_link_mismatch_is_extracted(year_place, shown_year, target_year):
         "[[Leichtathletik-Junioreneuropameisterschaften 2007|Hengelo]] 2007",
         # Postponed, but shown with the official year. real: Asienspiele entries
         "[[Asienspiele 2022/Leichtathletik|Hangzhou 2022]]",
+        # The 2020 Games were held in 2021, so that year is correct too.
+        "[[Olympische Sommerspiele 2020/Leichtathletik|Tokio 2021]]",
+        "[[Olympische_Sommerspiele_2020|Tokio]] 2021",
+        "[[Olympische Spiele 2020|2021 Tokio]]",
+        "[[Sommer-Paralympics 2020/Leichtathletik|Tokio 2021]]",
         # Anchor years needn't be the event's. real: Josef Klik
         "[[Universiade#Vorläufer-Veranstaltungen vor 1959|Paris 1957]]",
         # real: Kellie Suttle (no shown year)
