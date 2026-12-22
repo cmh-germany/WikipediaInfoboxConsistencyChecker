@@ -29,6 +29,7 @@ from parse import (
     parse_date,
     parse_leading_date,
     plain_date_text,
+    text_without_refs,
     visible_text,
 )
 
@@ -703,7 +704,12 @@ def check_national_squad_before_birth(ctx):
 # ---------------------------------------------------------------------
 
 
-def check_height_weight_plausibility(ctx):
+def check_height_weight_plausibility(ctx: Context) -> list[Finding]:
+    """Checks groesse/gewicht as a plain number in a plausible range.
+    The comma check reads the value without <ref>s, footnote templates
+    and comments (parse.text_without_refs): a citation appended to a fine
+    number ("185<ref>... abgerufen am 3. Mai 2019</ref>") often has a
+    comma, which is no decimal comma in the value."""
     findings = []
     for field_name, label, unit, lo, hi in (
         ("groesse", "height", "cm", 100, 250),
@@ -712,7 +718,8 @@ def check_height_weight_plausibility(ctx):
         raw = ctx.get(field_name)
         if not raw:
             continue
-        if "," in raw:
+        text = text_without_refs(raw)
+        if "," in text:
             findings.append(
                 Finding(
                     f"{label}_comma_format",

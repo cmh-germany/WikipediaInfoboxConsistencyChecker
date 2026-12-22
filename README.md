@@ -704,6 +704,14 @@ any capitalization) exactly like its single-letter code, so e.g.
 `status=verstorben` without a death date is still reported; the spelling
 itself is flagged separately as `status_code_spelled_out`.
 
+`height_comma_format` / `weight_comma_format` only look at the value
+itself: a comma inside a `<ref>` footnote (`185<ref>... abgerufen am 3.
+Mai 2019</ref>`, also a self-closing `<ref name="..." />`), a footnote
+template (`{{FN|...}}`, `{{#tag:ref|...}}`, ...) or a comment is ignored,
+while a decimal comma is reported with or without a footnote after it
+(`1,85<ref>...</ref>`). A comma in other visible text after the number
+(`185 <small>(2019, laut Verband)</small>`) still counts.
+
 The date fields (`geburtstag`, `sterbedatum`, `karriereende`,
 `nationalkader`, `update`) are read as described under
 [Known Limitations](#known-limitations). A non-empty value that none of
