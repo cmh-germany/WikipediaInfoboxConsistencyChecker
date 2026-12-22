@@ -1037,7 +1037,10 @@ documented there keeps working.
   junior/youth/indoor/university-level results that were never meant to be
   in the summary table. Only competitions confirmed on both sides are
   compared, so a remaining count mismatch is a much stronger signal than
-  before and is kept at high severity. A declared total is read from the
+  before and is kept at high severity. Missing counts are treated as 0:
+  `{{Medaillenspiegel|Olympische Spiele|1|0}}` declares one gold, no
+  silver and no bronze. A call with only a category label and no counts
+  is skipped because it may be unfinished. A declared total is read from the
   text a reader sees, so a `<ref>`, comment, link, `<small>`, HTML entity
   or `{{formatnum:...}}` (at any depth) around the number doesn't matter,
   and struck-out text (`<s>2</s> 3`, also `<del>`/`<strike>`) is ignored.
