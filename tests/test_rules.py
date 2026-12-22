@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+import parse
 import rules
 from rules import Finding, FindingFilter, count_by_severity, run_all_checks
 
@@ -886,6 +887,50 @@ def test_weight_comma_format_is_flagged():
     assert finding_by_id(findings, "weight_comma_format").severity == "very high"
 
 
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        (
+            "groesse",
+            "185<ref>Athletenprofil, World Athletics, abgerufen am 3. Mai 2019.</ref>",
+        ),
+        ("groesse", '185<ref name="DLV, Bestenliste 2019" />'),
+        ("groesse", "185{{#tag:ref|Laut Verband, Stand 2019}}"),
+        (
+            "gewicht",
+            "78<small><ref>DLV-Porträt, abgerufen am 3. Mai 2019</ref></small>",
+        ),
+    ],
+)
+def test_height_weight_comma_only_in_footnote_no_finding(field_name, value):
+    assert check({field_name: value}) == []
+
+
+def test_height_comma_only_in_comment_no_finding():
+    wikitext = (
+        "{{Infobox Leichtathlet\n| groesse = 185<!-- laut DLV, Stand 2019 -->\n}}"
+    )
+    params = parse.parse_infobox_params(wikitext)
+    assert check(params) == []
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value", "rule_id"),
+    [
+        (
+            "groesse",
+            "1,85<ref>Athletenprofil, World Athletics, abgerufen am 3. Mai 2019.</ref>",
+            "height_comma_format",
+        ),
+        ("gewicht", '72,5<ref name="wa" />', "weight_comma_format"),
+        # A comma in visible text after the number still counts.
+        ("groesse", "185 <small>(2019, laut Verband)</small>", "height_comma_format"),
+    ],
+)
+def test_height_weight_comma_outside_footnote_is_flagged(field_name, value, rule_id):
+    assert finding_ids(check({field_name: value})) == {rule_id}
+
+
 def test_weight_not_numeric_is_flagged():
     params = {"gewicht": "schwer"}
     assert "weight_not_numeric" in finding_ids(check(params))
@@ -1113,6 +1158,41 @@ def test_nation_parser_function_is_not_looked_up_or_flagged(nation):
 
 def test_nation_parser_function_next_to_a_code_checks_only_the_code():
     assert rules.nation_codes_to_check("{{GDR}}<br />{{lc:GER}}") == ["GDR"]
+
+
+_NATION_CITATION = (
+    "<ref>{{Internetquele |url=https://worldathletics.org/athletes/kenya/"
+    "eliud-kipchoge-14208194 |titel=Eliud Kipchoge, Profil |abruf=2019-05-03}}</ref>"
+)
+
+
+@pytest.mark.parametrize(
+    "nation",
+    [
+        # A typo'd citation template, which doesn't exist either.
+        "{{KEN}}" + _NATION_CITATION,
+        "{{KEN}}{{FN|1}}",
+    ],
+)
+def test_nation_templates_in_footnotes_are_not_codes(nation):
+    assert rules.nation_codes_to_check(nation) == ["KEN"]
+    findings = check(
+        {"nation": nation},
+        nation_exists={
+            "Vorlage:KEN": True,
+            "Vorlage:Internetquele": False,
+            "Vorlage:INTERNETQUELE": False,
+            "Vorlage:FN": True,
+        },
+    )
+    assert findings == []
+
+
+@pytest.mark.parametrize("nation", ["Kenia" + _NATION_CITATION, "KEN<ref>DLV</ref>"])
+def test_nation_plain_text_with_footnote_is_nonstandard(nation):
+    assert rules.nation_codes_to_check(nation) == []
+    findings = check({"nation": nation}, nation_exists={})
+    assert finding_ids(findings) == {"nation_nonstandard_format"}
 
 
 @pytest.mark.parametrize(
