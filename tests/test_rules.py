@@ -890,6 +890,13 @@ def test_weight_comma_format_is_flagged():
 @pytest.mark.parametrize(
     ("field_name", "value"),
     [
+        (  # real: Charles Friedek
+            "groesse",
+            '184<ref name="olympedia">[http://www.olympedia.org/athletes/70232'
+            " ''Charles Friedek – Biographical information.''] In: ''Olympedia"
+            " Athletes'', 2020. Auf Olympedia.org (englisch), abgerufen am"
+            " 16.&nbsp;Oktober 2020.</ref>",
+        ),
         (
             "groesse",
             "185<ref>Athletenprofil, World Athletics, abgerufen am 3. Mai 2019.</ref>",
