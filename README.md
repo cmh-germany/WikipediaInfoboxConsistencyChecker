@@ -670,6 +670,8 @@ flagged:
 | `national_squad_before_birth` | very high | National squad year before birth |
 | `height_comma_format` / `weight_comma_format` | very high | Height/weight uses a comma instead of a plain number |
 | `update_date_in_future` | high | Update date in the future |
+| `career_end_in_future` | high | Career end in the future |
+| `national_squad_in_future` | high | National squad start in the future |
 | `date_impossible` | high | Date that doesn't exist in the calendar |
 | `status_deceased_without_death_date` | high | Deceased status without a death date |
 | `deceased_but_living_person_category` | high | Deceased but still in the living-people category |
@@ -677,6 +679,7 @@ flagged:
 | `career_end_before_national_squad` | high | Career end before national squad start |
 | `implausible_age_at_death` | high | Implausible age at death |
 | `medal_count_mismatch` | high | Medal count mismatch |
+| `medal_year_in_future` | high | Medal year in the future |
 | `medal_before_birth` | high | Medal year before birth |
 | `height_implausible` / `weight_implausible` | high | Implausible height/weight |
 | `nation_code_unknown` | high | Unknown nation code |
@@ -711,6 +714,19 @@ template (`{{FN|...}}`, `{{#tag:ref|...}}`, ...) or a comment is ignored,
 while a decimal comma is reported with or without a footnote after it
 (`1,85<ref>...</ref>`). A comma in other visible text after the number
 (`185 <small>(2019, laut Verband)</small>`) still counts.
+
+The `..._in_future` rules only report a date that lies entirely after
+today, so the current year or month is never in the future. For `update`,
+`karriereende`, `nationalkader` and medal years, tomorrow's date is
+tolerated too, since it may just be a time-zone difference (so on 31
+December, next year is). An announced `karriereende` is reported until
+it has happened. A season (`2026/27`) only counts as future once both its
+years are, and a `karriereende` naming several ends counts by its latest
+one. Future medal years are left out of `medal_before_birth`,
+`medal_implausibly_young` and `career_end_before_medal`, and a future
+squad start out of `career_end_before_national_squad`, so one typo isn't
+reported twice; medal years after 2099 are `medal_year_implausible`
+instead.
 
 The date fields (`geburtstag`, `sterbedatum`, `karriereende`,
 `nationalkader`, `update`) are read as described under
@@ -1004,8 +1020,8 @@ documented there keeps working.
   with the birth date or career end. Numbers of 3 or 5+ digits (`205`,
   `20190`) are never reported, since they're too often something other
   than a typo'd year, and an entry without a 4-digit number (a place
-  only, free text) is skipped. A plausible year in the future (e.g.
-  `2030` today) isn't flagged by this rule. Since the first plausible
+  only, free text) is skipped. A future year up to 2099 is reported as
+  `medal_year_in_future` instead. Since the first plausible
   year wins, a typo followed by another number from 1800 to 2099 in the
   same entry (`2105 Peking, 1900 ...`) isn't reported, and that later
   number is used as the year. Template arguments are read as text even
@@ -1146,6 +1162,14 @@ a finding there either: apart from wikilinks, which were already
 resolved, only seven date values carry markup (a trailing `<ref ...
 />`, `<small>` or `&nbsp;`), and all of them were already read
 correctly.
+
+**`career_end_in_future`/`national_squad_in_future`/`medal_year_in_future`
+(issue #139):** validated against the same 1,473 cached articles (427
+with a `karriereende`, 23 with a `nationalkader`, 1,237 with
+`medaillen`). None is reported as of 22 December 2026, and no other
+rule's findings changed. As the sample holds no real error of this kind,
+the rules were also run as if on 30 December 2025: they report exactly
+the 22 articles with a medal from 2026.
 
 **`medal_entry_incomplete` (issue #25):** validated against the same
 1,473 cached articles, with 3,466 `{{Medaillen Sommersport}}` calls in

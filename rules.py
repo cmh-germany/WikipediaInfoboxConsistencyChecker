@@ -21,6 +21,7 @@ from parse import (
     extract_template_names,
     is_impossible_date,
     is_plain_note,
+    latest_career_end_range,
     latest_career_end_year,
     leading_date_text,
     medal_counts_by_category,
@@ -76,6 +77,8 @@ RULE_TITLES = {
     "birth_date_in_future": "Birth date in the future",
     "death_date_in_future": "Death date in the future",
     "update_date_in_future": "Update date in the future",
+    "career_end_in_future": "Career end in the future",
+    "national_squad_in_future": "National squad start in the future",
     "date_impossible": "Date that doesn't exist in the calendar",
     "date_unparseable": "Date that could not be interpreted",
     "career_end_before_birth_date": "Career end before birth date",
@@ -100,6 +103,7 @@ RULE_TITLES = {
     "medal_total_not_a_number": "Medal total is not a number",
     "medal_year_implausible": "Implausible medal year",
     "medal_entry_incomplete": "Incomplete medal entry",
+    "medal_year_in_future": "Medal year in the future",
     "medal_before_birth": "Medal year before birth",
     "medal_implausibly_young": "Implausibly young age at first medal",
     "career_end_before_medal": "Career end before the most recent medal year",
@@ -329,7 +333,7 @@ def check_deceased_but_living_person_category(ctx: Context) -> list[Finding]:
 # ---------------------------------------------------------------------
 
 
-# (rule_id, severity, field, label[, slack_days]) rows for the two
+# (rule_id, severity, field, label[, slack_days, read]) rows for the two
 # table-driven date checks below; `label` starts the finding's message,
 # so adding a field is a one-row change.
 _DATE_BEFORE_BIRTH_CHECKS: tuple[tuple[str, str, str, str], ...] = (
@@ -338,25 +342,70 @@ _DATE_BEFORE_BIRTH_CHECKS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
+def _parsed_date_range(value: str) -> tuple[date, date] | None:
+    return date_range(parse_date(value))
+
+
+def _national_squad_start(value: str) -> tuple[date, date] | None:
+    """nationalkader is rendered as "seit <value>", so only the date or
+    year at its very start counts, never one in trailing context
+    ("2002 {{SVN}}", "1999 (ab 1. Januar 2013 ...)")."""
+    return date_range(parse_leading_date(value))
+
+
+# Today's German date looks like tomorrow on a machine in a time zone
+# behind Germany (_today uses the local date), and on 31 December even
+# like next year.
+_TIME_ZONE_SLACK_DAYS = 1
+
+
+def _is_in_future(
+    ctx: Context, value: tuple[date, date], slack_days: int = _TIME_ZONE_SLACK_DAYS
+) -> bool:
+    """Whether a date range lies entirely after today plus slack_days,
+    so a bare current year or month never does."""
+    return value[0] > _today(ctx) + timedelta(days=slack_days)
+
+
 class _FutureDateCheck(NamedTuple):
     """A _FUTURE_DATE_CHECKS row. `slack_days` tolerates dates up to that
     many days after today, for fields where a "tomorrow" is just a
-    time-zone artifact rather than an error."""
+    time-zone artifact rather than an error. `read` turns the field's
+    value into a date range, for fields parse_date would misread."""
 
     rule_id: str
     severity: str
     field_name: str
     label: str
     slack_days: int = 0
+    read: Callable[[str], tuple[date, date] | None] = _parsed_date_range
 
 
 _FUTURE_DATE_CHECKS: tuple[_FutureDateCheck, ...] = (
     _FutureDateCheck("birth_date_in_future", VERY_HIGH, "geburtstag", "Birth date"),
     _FutureDateCheck("death_date_in_future", VERY_HIGH, "sterbedatum", "Death date"),
-    # Only page metadata, so high rather than very high. One day of slack:
-    # an update stamped with today's German date looks like tomorrow on a
-    # machine in a time zone behind Germany (_today uses the local date).
-    _FutureDateCheck("update_date_in_future", HIGH, "update", "Update date", 1),
+    # Only page metadata, so high rather than very high.
+    _FutureDateCheck(
+        "update_date_in_future", HIGH, "update", "Update date", _TIME_ZONE_SLACK_DAYS
+    ),
+    # High rather than very high: it may be an announced retirement, which
+    # still doesn't belong here before it has happened.
+    _FutureDateCheck(
+        "career_end_in_future",
+        HIGH,
+        "karriereende",
+        "Career end",
+        _TIME_ZONE_SLACK_DAYS,
+        latest_career_end_range,
+    ),
+    _FutureDateCheck(
+        "national_squad_in_future",
+        HIGH,
+        "nationalkader",
+        "National squad start",
+        _TIME_ZONE_SLACK_DAYS,
+        _national_squad_start,
+    ),
 )
 
 
@@ -386,12 +435,12 @@ def check_dates_before_birth(ctx: Context) -> list[Finding]:
 def check_dates_in_future(ctx: Context) -> list[Finding]:
     """Flags each _FUTURE_DATE_CHECKS field whose date lies entirely
     after today (ctx.today, if set, so tests are deterministic) plus the
-    row's slack_days."""
-    today = _today(ctx)
+    row's slack_days. Medal years have their own check,
+    check_medal_year_in_future."""
     findings = []
-    for rule_id, severity, field_name, label, slack_days in _FUTURE_DATE_CHECKS:
-        value = date_range(parse_date(ctx.get(field_name)))
-        if value and value[0] > today + timedelta(days=slack_days):
+    for rule_id, severity, field_name, label, slack_days, read in _FUTURE_DATE_CHECKS:
+        value = read(ctx.get(field_name))
+        if value and _is_in_future(ctx, value, slack_days):
             findings.append(
                 Finding(
                     rule_id,
@@ -626,16 +675,17 @@ def check_career_end_despite_paused(ctx: Context) -> list[Finding]:
 
 def check_career_end_before_national_squad(ctx: Context) -> list[Finding]:
     """Flags a career end in an earlier year than the national squad
-    start. The template renders nationalkader as "seit <value>", so only
-    the date or year at its very start counts (parse_leading_date), never
-    one in trailing context like "2002 {{SVN}}", the end of "1955–1972"
-    or "1999 (ab 1. Januar 2013 ...)". A career end naming several years
+    start (see _national_squad_start). A squad start in the future is
+    skipped: every past career end is before it, so this would only
+    repeat national_squad_in_future. A career end naming several years
     (a season "2004/05", a comeback) counts by its latest year (see
     latest_career_end_year). Years are compared, not dates, so a
     same-year career end is never flagged."""
-    squad = date_range(parse_leading_date(ctx.get("nationalkader")))
+    squad = _national_squad_start(ctx.get("nationalkader"))
     career_end = latest_career_end_year(ctx.get("karriereende"))
     if not squad or career_end is None or career_end >= squad[0].year:
+        return []
+    if _is_in_future(ctx, squad):
         return []
     return [
         Finding(
@@ -1128,11 +1178,48 @@ def check_medal_entry_incomplete(ctx: Context) -> list[Finding]:
     ]
 
 
+def _split_medal_years(ctx: Context) -> tuple[list[int], list[int]]:
+    """The plausible medal years up to today and those in the future, so
+    that rules comparing medal years with other dates never reason about
+    a year check_medal_year_in_future already reports as wrong."""
+    past: list[int] = []
+    future: list[int] = []
+    for year in extract_medal_years(ctx.get("medaillen")):
+        in_future = _is_in_future(ctx, (date(year, 1, 1), date(year, 12, 31)))
+        (future if in_future else past).append(year)
+    return past, future
+
+
+def check_medal_year_in_future(ctx: Context) -> list[Finding]:
+    """Flags medal entries from a year that hasn't begun yet. Years
+    after MEDAL_YEAR_MAX are left to check_medal_year_implausible. One
+    finding per article, like that rule."""
+    _, future_years = _split_medal_years(ctx)
+    if not future_years:
+        return []
+    years = sorted(set(future_years))
+    shown = ", ".join(str(year) for year in years)
+    subject = (
+        f"Medal entry year {shown} is"
+        if len(years) == 1
+        else f"Medal entry years {shown} are"
+    )
+    return [
+        Finding(
+            "medal_year_in_future",
+            HIGH,
+            f"{subject} in the future.",
+            params=["medaillen"],
+            note="Likely a typo in the year of the medal entry.",
+        )
+    ]
+
+
 def check_medal_year_before_birth(ctx):
     birth = date_range(parse_date(ctx.get("geburtstag")))
     if not birth:
         return []
-    years = extract_medal_years(ctx.get("medaillen"))
+    years, _ = _split_medal_years(ctx)
     if not years:
         return []
     earliest_medal = min(years)
@@ -1169,7 +1256,7 @@ def check_career_end_before_medal(ctx: Context) -> list[Finding]:
     latest year (see latest_career_end_year). Medium rather than high: a
     comeback after a declared retirement is rare but real."""
     career_end = latest_career_end_year(ctx.get("karriereende"))
-    years = extract_medal_years(ctx.get("medaillen"))
+    years, _ = _split_medal_years(ctx)
     if career_end is None or not years:
         return []
     latest_medal = max(years)
@@ -1278,6 +1365,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_medal_total_not_a_number: frozenset({"medal_total_not_a_number"}),
     check_medal_year_implausible: frozenset({"medal_year_implausible"}),
     check_medal_entry_incomplete: frozenset({"medal_entry_incomplete"}),
+    check_medal_year_in_future: frozenset({"medal_year_in_future"}),
     check_medal_year_before_birth: frozenset(
         {"medal_before_birth", "medal_implausibly_young"}
     ),
