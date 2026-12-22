@@ -17,6 +17,7 @@ from parse import (
     date_range,
     extract_implausible_medal_years,
     extract_incomplete_medal_entries,
+    extract_medal_link_mismatches,
     extract_medal_years,
     extract_template_names,
     is_impossible_date,
@@ -102,6 +103,7 @@ RULE_TITLES = {
     "medal_count_mismatch": "Medal count mismatch",
     "medal_total_not_a_number": "Medal total is not a number",
     "medal_year_implausible": "Implausible medal year",
+    "medal_link_year_mismatch": "Medal link leads to a different year",
     "medal_entry_incomplete": "Incomplete medal entry",
     "medal_year_in_future": "Medal year in the future",
     "medal_before_birth": "Medal year before birth",
@@ -1152,6 +1154,35 @@ def check_medal_year_implausible(ctx: Context) -> list[Finding]:
     ]
 
 
+def check_medal_link_year_mismatch(ctx: Context) -> list[Finding]:
+    """Flags medal entries that show one year but link to the event of
+    another, typically copied from another medal with only the label
+    edited. Medium, since either year may be the wrong one. One finding
+    per article, like medal_year_implausible."""
+    mismatches = extract_medal_link_mismatches(ctx.get("medaillen"))
+    if not mismatches:
+        return []
+    descriptions = "; ".join(
+        f"'{m.entry}' shows {m.shown_year} but links to '{m.target}' ({m.target_year})"
+        for m in mismatches
+    )
+    subject = (
+        f"Medal entry {descriptions}"
+        if len(mismatches) == 1
+        else f"{len(mismatches)} medal entries link to another year than they "
+        f"show: {descriptions}"
+    )
+    return [
+        Finding(
+            "medal_link_year_mismatch",
+            MEDIUM,
+            f"{subject}.",
+            params=["medaillen"],
+            note="Either the shown year or the link is likely wrong.",
+        )
+    ]
+
+
 _MEDAL_ENTRY_PARTS = ("color", "year/place", "discipline")
 
 
@@ -1379,6 +1410,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_medal_count_mismatch: frozenset({"medal_count_mismatch"}),
     check_medal_total_not_a_number: frozenset({"medal_total_not_a_number"}),
     check_medal_year_implausible: frozenset({"medal_year_implausible"}),
+    check_medal_link_year_mismatch: frozenset({"medal_link_year_mismatch"}),
     check_medal_entry_incomplete: frozenset({"medal_entry_incomplete"}),
     check_medal_year_in_future: frozenset({"medal_year_in_future"}),
     check_medal_year_before_birth: frozenset(

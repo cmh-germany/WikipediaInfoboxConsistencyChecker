@@ -686,6 +686,7 @@ flagged:
 | `nation_code_wrong_case` | high | Nation code in the wrong letter case |
 | `career_end_before_medal` | medium | Career end before the most recent medal year |
 | `medal_year_implausible` | medium | Implausible medal year |
+| `medal_link_year_mismatch` | medium | Medal link leads to a different year |
 | `medal_entry_incomplete` | medium | Incomplete medal entry |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
@@ -1030,12 +1031,30 @@ documented there keeps working.
   number is used as the year. Template arguments are read as text even
   if the template doesn't display them (e.g. the link target in
   `{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}`), so a year
-  there can be picked up; link and label years that don't match are
-  tracked in issue #138. The same applies to `Medaillenspiegel` totals:
+  there can be picked up. The same applies to `Medaillenspiegel` totals:
   a formatting template's color or sort-key argument comes before the
   number (`{{Farbe|grau|3}}`), so such a total is reported as
   `medal_total_not_a_number`, or that argument is read as the count
   (`{{SortKey|99|–}}` as 99).
+* `medal_link_year_mismatch` compares the year in the link target of a
+  medal's "Jahr Ort" value with the year shown, e.g.
+  `[[Leichtathletik-Europameisterschaften 1980|Prag 1978]]`. The shown
+  year is the one in the link's label or, if the label has none, the one
+  next to the link (`[[... 1980|Prag]] 1978`), provided the entry has no
+  other link. Only years from 1800 to 2099 count, and anything ambiguous
+  is skipped: a link without a label, a year on one side only, several
+  years or a season (`2004/05`, `2004–2005`) on either side. Footnotes,
+  comments and image links are ignored, and so is a section anchor in the
+  target, since its year needn't be the event's (`[[Universiade#Vorläufer-Veranstaltungen
+  vor 1959|Paris 1957]]`). Links made by a flag template
+  (`{{CAN|Olympische Sommerspiele 1976|2=1976 Montreal}}`) aren't
+  checked, and neither is whether the place fits the event. For
+  events known to have been postponed, both the official year and the one
+  they were held in are accepted: the Olympic and Paralympic Games of 2020
+  (`Tokio 2020` or `Tokio 2021`) and the Asian Games of 2022 (`Hangzhou
+  2022` or `Hangzhou 2023`). Any other postponed event shown with the year
+  it was really held in is reported; it can be suppressed (see
+  `suppressions.json`) or added to `_POSTPONED_EVENTS` in `parse.py`.
 * Each `{{Medaillen Sommersport|...}}` medal takes exactly three values
   (color, year/place, discipline), as its documentation requires. An
   entry with only some of them, e.g. a truncated last entry (`Gold |
@@ -1173,6 +1192,19 @@ with a `karriereende`, 23 with a `nationalkader`, 1,237 with
 rule's findings changed. As the sample holds no real error of this kind,
 the rules were also run as if on 30 December 2025: they report exactly
 the 22 articles with a medal from 2026.
+
+**`medal_link_year_mismatch` (issue #138):** validated against the same
+1,473 cached articles. In their 8,226 medal entries, 6,747 links have
+one clear year both in the target and in the text shown; 25 of them (in
+25 articles) differ and are reported. All 25 were reviewed by hand and
+are genuine mismatches, e.g. `[[Olympische Sommerspiele
+1912/Leichtathletik|Stockholm 2012]]`. The review led to ignoring
+section anchors (one false positive) and to not reading an event's
+subpage (`... 1978/4 × 100 m der Frauen`) as a season. Postponed events
+are shown with their official year in all medal entries of the sample
+(`Tokio 2020`, `Hangzhou 2022`); the exceptions for `Tokio
+2021` and `Hangzhou 2023` are a precaution and change none of the 25
+findings.
 
 **`medal_entry_incomplete` (issue #25):** validated against the same
 1,473 cached articles, with 3,466 `{{Medaillen Sommersport}}` calls in

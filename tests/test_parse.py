@@ -367,6 +367,132 @@ def test_extract_medal_years_huge_digit_param_name_does_not_crash():
 
 
 @pytest.mark.parametrize(
+    ("year_place", "shown_year", "target_year"),
+    [
+        # real: Robert Korzeniowski
+        ("[[Olympische Sommerspiele 1996/Leichtathletik|Sydney 2000]]", 2000, 1996),
+        # real: Tamara Press (year first)
+        ("[[Sommer-Universiade 1961|1963 Porto Alegre]]", 1963, 1961),
+        # real: Katharina Molitor (refs after the link)
+        (
+            '[[European Throwing Cup 2018|Split 2008]]<ref name="Gruppe B/1" />'
+            '<ref name="Gruppe B/2" />',
+            2008,
+            2018,
+        ),
+        # The year next to the link counts if the label has none.
+        ("[[Leichtathletik-Europameisterschaften 1980|Prag]] 1978", 1978, 1980),
+        ("1978 [[Leichtathletik-Europameisterschaften 1980|Prag]]", 1978, 1980),
+        # An event's subpage isn't a season, nor is its distance a year.
+        (
+            "[[Leichtathletik-Europameisterschaften 1982/4 × 100 m der Frauen"
+            "|Prag 1978]]",
+            1978,
+            1982,
+        ),
+        (
+            "[[Olympische Sommerspiele 1988/2000 m Hindernis|Barcelona 1992]]",
+            1992,
+            1988,
+        ),
+        # The year counts even if an anchor follows it.
+        ("[[Olympische Sommerspiele 1988#100 m Hürden|1992 Barcelona]]", 1992, 1988),
+        ("{{nowrap|[[Olympische Sommerspiele 1996|Sydney 2000]]}}", 2000, 1996),
+        ("<small>[[Olympische Sommerspiele 1996|Sydney 2000]]</small>", 2000, 1996),
+        # A year or link in a footnote, or an image, doesn't make it ambiguous.
+        (
+            "[[Olympische Sommerspiele 1996|Sydney]] 2000<ref>[[IAAF]], abgerufen "
+            "am 2. März 2015</ref> [[Datei:Rekord 2004.svg|20px]]",
+            2000,
+            1996,
+        ),
+        ("[[:en:1996 Summer Olympics|Sydney 2000]]", 2000, 1996),
+        # A postponed event only accepts its own year held, and no other event does.
+        ("[[Asienspiele 2022/Leichtathletik|Hangzhou 2021]]", 2021, 2022),
+        ("[[Asienspiele 2018/Leichtathletik|Hangzhou 2023]]", 2023, 2018),
+        ("[[Olympische Sommerspiele 2020/Leichtathletik|Tokio 2022]]", 2022, 2020),
+        ("[[Olympische Sommerspiele 2016/Leichtathletik|Tokio 2021]]", 2021, 2016),
+        ("[[Leichtathletik-Europameisterschaften 2020|Paris 2021]]", 2021, 2020),
+    ],
+)
+def test_medal_link_mismatch_is_extracted(year_place, shown_year, target_year):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|100 m}}}}"
+    mismatches = parse.extract_medal_link_mismatches(value)
+    assert [(m.shown_year, m.target_year) for m in mismatches] == [
+        (shown_year, target_year)
+    ]
+
+
+@pytest.mark.parametrize(
+    "year_place",
+    [
+        # real: Monika Hamann
+        "[[Leichtathletik-Europameisterschaften 1978/4 × 100 m der Frauen|Prag 1978]]",
+        # real: Raúl Spank
+        "[[Leichtathletik-Junioreneuropameisterschaften 2007|Hengelo]] 2007",
+        # Postponed, but shown with the official year. real: Asienspiele entries
+        "[[Asienspiele 2022/Leichtathletik|Hangzhou 2022]]",
+        # The 2020 Games were held in 2021, so that year is correct too.
+        "[[Olympische Sommerspiele 2020/Leichtathletik|Tokio 2021]]",
+        "[[Olympische_Sommerspiele_2020|Tokio]] 2021",
+        "[[Olympische Spiele 2020|2021 Tokio]]",
+        "[[Sommer-Paralympics 2020/Leichtathletik|Tokio 2021]]",
+        # Likewise the Asian Games of 2022, held in 2023.
+        "[[Asienspiele 2022/Leichtathletik|Hangzhou 2023]]",
+        # Anchor years needn't be the event's. real: Josef Klik
+        "[[Universiade#Vorläufer-Veranstaltungen vor 1959|Paris 1957]]",
+        # real: Kellie Suttle (no shown year)
+        "[[Panamerikanische Spiele 1999/Leichtathletik|Winnipeg]]",
+        # real: Bernadette Meier-Brändle (no target year)
+        "[[Tessin-Marathon#Marathon|Tenero 1997]]",
+        # real: Matthias Beham (several shown years, none in the target)
+        "[[Österreichischer Leichtathletik-Verband|2000]], 2002",
+        # No label, so nothing is shown that could contradict the target.
+        "[[Leichtathletik-Europameisterschaften 1980]] 1978",
+        # Seasons and several years are ambiguous on either side.
+        "[[Crosslauf-Saison 2004/05|Rom 2006]]",
+        "[[Crosslauf-Saison 1999/2000|Rom 2006]]",
+        "[[Crosslauf-Saison 2004–05|Rom 2006]]",
+        "[[Crosslauf-Meisterschaften 2006|Rom 2004/05]]",
+        "[[Crosslauf-Meisterschaften 2006|Rom]] 2004/05",
+        "[[Crosslauf-Meisterschaften 2006|Rom 2004, 2005]]",
+        # The year belongs to the other link.
+        "[[Olympische Sommerspiele 1980|Moskau]], [[Weltcup 1981|1981]]",
+        # Years outside 1800-2099 are medal_year_implausible's business.
+        "[[Olympische Sommerspiele 2008|Peking 2108]]",
+        # Footnotes and images don't show or link an event.
+        "Sydney 2000<ref>[[Olympische Sommerspiele 1996|Bericht 2000]]</ref>",
+        "Sydney 2000{{FN|[[Olympische Sommerspiele 1996|Bericht 2000]]}}",
+        "[[Olympische Sommerspiele 1996|Atlanta]]<ref>abgerufen 2015</ref>",
+        "[[Datei:Siegerehrung 1996.jpg|Sydney 2000]]",
+        "[[:Datei:Siegerehrung 1996.jpg|Sydney 2000]]",
+    ],
+)
+def test_medal_link_without_clear_mismatch_is_not_extracted(year_place):
+    value = f"{{{{Medaillen Sommersport|Gold|{year_place}|100 m}}}}"
+    assert parse.extract_medal_link_mismatches(value) == []
+
+
+def test_medal_link_mismatch_in_list_of_years():
+    # Form of a real entry (Harald Schmid), with one target changed: each
+    # link is compared with its own label.
+    value = (
+        "{{Medaillen Sommersport|Gold|12-mal:<br />"
+        "[[Deutsche Leichtathletik-Meisterschaften 1977|1977]], "
+        "[[Deutsche Leichtathletik-Meisterschaften 1977#Männer|1978]]"
+        "<ref>Bericht</ref>|400 m Hürden}}"
+    )
+    assert parse.extract_medal_link_mismatches(value) == [
+        parse.MedalLinkMismatch(
+            entry="Gold | 12-mal: 1977, 1978 | 400 m Hürden",
+            shown_year=1978,
+            target="Deutsche Leichtathletik-Meisterschaften 1977",
+            target_year=1977,
+        )
+    ]
+
+
+@pytest.mark.parametrize(
     "tail,expected",
     [
         # Truncated last entry: color and year/place only (issue #25,
