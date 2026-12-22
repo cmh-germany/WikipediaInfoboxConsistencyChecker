@@ -9,6 +9,7 @@ import re
 import unicodedata
 from collections import namedtuple
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import date
 from typing import Any
 
@@ -258,6 +259,16 @@ def _plain_text(code: Any) -> str:
     return "".join(parts)
 
 
+def _year_like_numbers(text: str) -> list[str]:
+    """The plain numbers in a text that could be a year, i.e. without
+    distances, image sizes and numbers grouped in thousands."""
+    return [
+        match.group("run")
+        for match in _NUMBER_RE.finditer(text)
+        if match.group("run") and not _UNIT_RE.match(text, match.end())
+    ]
+
+
 def _medal_year_candidate(text: str) -> str | None:
     """The number in a medal entry's text that stands for its year: the
     first year from MEDAL_YEAR_MIN to MEDAL_YEAR_MAX. Only if there is
@@ -267,11 +278,7 @@ def _medal_year_candidate(text: str) -> str | None:
     year. Numbers of any other length aren't reported either: they're
     counts or days ("12-mal: 1977", "1.-3. Juli 2019"), and a 3- or
     5-digit number is too often something else to call it a typo'd year."""
-    runs = [
-        match.group("run")
-        for match in _NUMBER_RE.finditer(text)
-        if match.group("run") and not _UNIT_RE.match(text, match.end())
-    ]
+    runs = _year_like_numbers(text)
     if year := next((run for run in runs if _is_plausible_medal_year(run)), None):
         return year
     return next((run for run in runs if len(run) == 4), None)
@@ -324,6 +331,84 @@ def extract_implausible_medal_years(value: str) -> list[int]:
         for digits in _medal_year_candidates(value)
         if not _is_plausible_medal_year(digits)
     ]
+
+
+@dataclass(frozen=True)
+class MedalLinkMismatch:
+    """A medal entry whose link leads to another year than it shows."""
+
+    entry: str  # visible text, e.g. "Gold | Prag 1978 | 100 m"
+    shown_year: int
+    target: str  # linked page, without a section anchor
+    target_year: int
+
+
+def _visible_wikilinks(code: Any) -> Iterator[Any]:
+    """The wikilinks a reader sees in the running text, i.e. in the parts
+    _plain_text keeps: not those in footnotes, nor images (or links to a
+    file page), whose years say nothing about the event."""
+    for node in code.nodes:
+        match node:
+            case mwparserfromhell.nodes.Wikilink():
+                title = str(node.title).strip().lstrip(":").lstrip()
+                if not title.lower().startswith(_FILE_LINK_PREFIXES):
+                    yield node
+            case mwparserfromhell.nodes.Tag():
+                tag = str(node.tag).strip().lower()
+                if tag not in ("ref", "sup") and node.contents:
+                    yield from _visible_wikilinks(node.contents)
+            case mwparserfromhell.nodes.Template():
+                if not _is_hidden_template(node.name):
+                    for param in node.params:
+                        yield from _visible_wikilinks(param.value)
+
+
+def _is_year_span(text: str) -> bool:
+    """Whether a _SEASON_RE match really is a season or span. With a
+    slash it must name the following year ("2004/05"), since an event's
+    subpage looks alike ("... 1978/4 × 100 m der Frauen")."""
+    return "/" not in text or _season_end_year(text) is not None
+
+
+def _only_year(text: str) -> int | None:
+    """The one plausible year in a text; None if there is none, several
+    different ones, or a season ("2004/05", "2004–05")."""
+    if any(_is_year_span(match.group()) for match in _SEASON_RE.finditer(text)):
+        return None
+    years = {run for run in _year_like_numbers(text) if _is_plausible_medal_year(run)}
+    return int(years.pop()) if len(years) == 1 else None
+
+
+def extract_medal_link_mismatches(value: str) -> list[MedalLinkMismatch]:
+    """The medal entries whose year/place link leads to another year than
+    the entry shows ("[[Leichtathletik-Europameisterschaften 1980|Prag
+    1978]]"). The shown year is the label's; if the label has none, it is
+    the one next to the link ("[[... 1980|Prag]] 1978"), but only if the
+    entry has no other link that year could belong to.
+
+    Skips anything ambiguous rather than guess (see _only_year). A
+    target's section anchor is ignored, since a year there needn't be the
+    event's ("[[Universiade#Vorläufer-Veranstaltungen vor 1959|Paris
+    1957]]")."""
+    mismatches: list[MedalLinkMismatch] = []
+    for entry in _iter_medal_entries(value):
+        year_place = entry[1].value
+        links = list(_visible_wikilinks(year_place))
+        for link in links:
+            if not link.text:
+                continue
+            target = _plain_text(link.title).partition("#")[0].strip()
+            target_year = _only_year(target)
+            shown_year = _only_year(_plain_text(link.text))
+            if shown_year is None and len(links) == 1:
+                shown_year = _only_year(_plain_text(year_place))
+            if target_year is None or shown_year is None or target_year == shown_year:
+                continue
+            shown = " | ".join(
+                " ".join(_plain_text(param.value).split()) for param in entry
+            )
+            mismatches.append(MedalLinkMismatch(shown, shown_year, target, target_year))
+    return mismatches
 
 
 def text_without_refs(value: Any) -> str:
