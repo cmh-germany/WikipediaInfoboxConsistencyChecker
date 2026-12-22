@@ -939,6 +939,24 @@ def test_future_national_squad_not_also_reported_against_career_end():
 
 
 @pytest.mark.parametrize(
+    ("status", "status_rule_id"),
+    [
+        ("a", "career_end_despite_active"),
+        ("u", "career_end_with_unknown_status"),
+        ("p", "career_end_despite_paused"),
+    ],
+)
+def test_status_is_compared_only_with_a_career_end_to_date(status, status_rule_id):
+    # Someone retiring next year is still active today.
+    params = {"status": status, "karriereende": "2027"}
+    assert finding_ids(check(params)) == {"career_end_in_future"}
+    # The current year isn't in the future, and an unclear value may not be.
+    for career_end in ("2026", "2014 bzw. 2042"):
+        params = {"status": status, "karriereende": career_end}
+        assert finding_ids(check(params)) == {status_rule_id}
+
+
+@pytest.mark.parametrize(
     ("params", "rule_id"),
     [
         ({"karriereende": "2027"}, "career_end_in_future"),
