@@ -1184,17 +1184,31 @@ def test_medal_count_mismatch_is_flagged():
     assert "medal_count_mismatch" in finding_ids(findings)
 
 
-def test_medal_count_mismatch_compares_omitted_bronze_to_zero() -> None:
-    params = {
-        "medaillen": (
-            "{{Medaillen Sommersport|Wo=Olympische Spiele"
-            "|Gold|2012 London|100 m|Bronze|2016 Rio|100 m|Bronze|2020 Tokio|100 m}}"
+@pytest.mark.parametrize(
+    ("entries", "expected_ids"),
+    [
+        # Two bronze medals listed, but the short call shows 0 bronze.
+        (
+            "|Gold|2012 London|100 m|Bronze|2016 Rio|100 m|Bronze|2020 Tokio|100 m",
+            {"medal_count_mismatch"},
         ),
+        # Near miss: only the gold medal listed, so the omitted bronze
+        # count (shown as 0) agrees and nothing is flagged.
+        ("|Gold|2012 London|100 m", set()),
+    ],
+)
+def test_medal_count_mismatch_compares_omitted_bronze_to_zero(
+    entries: str, expected_ids: set[str]
+) -> None:
+    params = {
+        "medaillen": f"{{{{Medaillen Sommersport|Wo=Olympische Spiele{entries}}}}}",
         "Medaillenspiegel": "{{Medaillenspiegel|Olympische Spiele|1|0}}",
     }
-    messages = [f.message for f in check(params) if f.rule_id == "medal_count_mismatch"]
-    assert len(messages) == 1
-    assert "bronze 2 vs. 0" in messages[0]
+    findings = check(params)
+    assert finding_ids(findings) == expected_ids
+    if expected_ids:
+        message = finding_by_id(findings, "medal_count_mismatch").message
+        assert "bronze 2 vs. 0" in message
 
 
 def test_medal_count_mismatch_huge_digit_run_does_not_crash():
