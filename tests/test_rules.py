@@ -1557,6 +1557,52 @@ def test_several_implausible_medal_years_in_one_finding():
     assert findings[0].message.startswith("Medal entry years 2105, 1799 are not")
 
 
+def test_medal_link_year_mismatch_is_flagged():
+    # real: Sara Simeoni
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Halleneuropameisterschaften|Gold"
+            "|[[Leichtathletik-Halleneuropameisterschaften 1977|San Sebastian 1978]]"
+            "|1,92&nbsp;m}}"
+        )
+    }
+    findings = check(params)
+    assert finding_ids(findings) == {"medal_link_year_mismatch"}
+    finding = finding_by_id(findings, "medal_link_year_mismatch")
+    assert finding.severity == "medium"
+    assert finding.params == ["medaillen"]
+    assert finding.message == (
+        "Medal entry 'Gold | San Sebastian 1978 | 1,92 m' shows 1978 but links to "
+        "'Leichtathletik-Halleneuropameisterschaften 1977' (1977)."
+    )
+
+
+def test_several_medal_link_year_mismatches_in_one_finding():
+    # The matching entry in between must not be listed.
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=EM"
+            "|Gold|[[Leichtathletik-Europameisterschaften 1980|Prag 1978]]|100 m"
+            "|Gold|[[Leichtathletik-Europameisterschaften 1982|Athen 1982]]|100 m}}\n"
+            "{{Medaillen Sommersport|Wo=Olympia"
+            "|Silber|[[Olympische Sommerspiele 1996|Sydney 2000]]|200 m}}"
+        )
+    }
+    findings = check(params)
+    assert [f.rule_id for f in findings] == ["medal_link_year_mismatch"]
+    assert findings[0].message == (
+        "2 medal entries link to another year than they show: "
+        "'Gold | Prag 1978 | 100 m' shows 1978 but links to "
+        "'Leichtathletik-Europameisterschaften 1980' (1980); "
+        "'Silber | Sydney 2000 | 200 m' shows 2000 but links to "
+        "'Olympische Sommerspiele 1996' (1996)."
+    )
+
+
+def test_medal_links_real_bolt_match_no_finding(bolt_params):
+    assert "medal_link_year_mismatch" not in finding_ids(check(bolt_params))
+
+
 @pytest.mark.parametrize(
     "tail,expected",
     [
