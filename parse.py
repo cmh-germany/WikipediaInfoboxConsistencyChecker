@@ -76,39 +76,165 @@ def _positional_params(tmpl: Any) -> list[Any]:
     return [p for _, p in indexed]
 
 
-def find_infobox(wikitext):
-    """Returns the first mwparserfromhell template object for Infobox
-    Leichtathlet in wikitext, or None."""
+def find_infoboxes(wikitext: str) -> list[Any]:
+    """The mwparserfromhell template objects of every Infobox
+    Leichtathlet call in wikitext, in page order. Calls inside HTML
+    comments or <nowiki> aren't templates, so they don't count."""
     code = mwparserfromhell.parse(wikitext)
-    for template in code.filter_templates():
-        if _normalize_template_name(template.name) in TEMPLATE_NAMES:
-            return template
-    return None
+    return [
+        template
+        for template in code.filter_templates()
+        if _normalize_template_name(template.name) in TEMPLATE_NAMES
+    ]
 
 
-def extract_params(template):
+def _ordered_params(template: Any) -> tuple[tuple[str, str], ...]:
+    """Every (name, value) of a template call as written, including
+    repeated parameters and empty values, with HTML comments (which
+    MediaWiki drops even inside a name) and surrounding whitespace
+    stripped."""
+    return tuple(
+        (
+            _COMMENT_RE.sub("", str(param.name)).strip(),
+            _COMMENT_RE.sub("", str(param.value)).strip(),
+        )
+        for param in template.params
+    )
+
+
+def extract_params(template: Any) -> dict[str, str]:
     """Converts a template object into a dict {param_name: value_string}.
     Values are returned as raw text (including any wiki links/templates
     they contain), with HTML comments and surrounding whitespace
     stripped. Comments are common right after an empty field (e.g.
     "| karriereende = <!-- Medaillen -->" as a section divider) and
     must not be mistaken for an actual value."""
-    params = {}
-    for param in template.params:
-        name = str(param.name).strip()
-        value = _COMMENT_RE.sub("", str(param.value)).strip()
-        if value:
-            params[name] = value
-    return params
+    return {name: value for name, value in _ordered_params(template) if value}
 
 
-def parse_infobox_params(wikitext):
-    """Combines find_infobox + extract_params. Returns None if the
-    template wasn't found."""
-    template = find_infobox(wikitext)
-    if template is None:
-        return None
-    return extract_params(template)
+# What the brace scan must not look into: HTML comments, and tags whose
+# content MediaWiki and mwparserfromhell both take literally. A
+# self-closing "<nowiki />" has no content.
+_LITERAL_RE = re.compile(
+    r"<!--.*?-->|<(?P<tag>"
+    + "|".join(mwparserfromhell.definitions.PARSER_BLACKLIST)
+    + r")(?:\s[^<>]*)?(?<!/)>.*?</(?P=tag)\s*>",
+    re.DOTALL | re.IGNORECASE,
+)
+_BRACE_RUN_RE = re.compile(r"\{{2,}|\}{2,}")
+_CALL_NAME_RE = re.compile(r"(?<=\{\{)[^|{}]+")
+# A line starting with "|name =", or the same right after the call's end.
+_LOST_PARAM_RE = re.compile(r"(?:\A[^\n|]*|^[ \t]*)\|[^|=\n]*=", re.MULTILINE)
+_EXCERPT_LENGTH = 300
+
+
+def _mask_literals(wikitext: str) -> str:
+    """wikitext with everything _LITERAL_RE matches blanked out, keeping
+    all positions. Comments become spaces, since they are invisible."""
+    return _LITERAL_RE.sub(
+        lambda m: (" " if m.group("tag") is None else ".") * len(m.group()), wikitext
+    )
+
+
+def _match_braces(text: str) -> tuple[dict[int, int], list[int]]:
+    """Pairs up "{{"/"}}" (and "{{{"/"}}}") the way MediaWiki does: a
+    closing run always closes the innermost open one. Returns {start:
+    end} of every closed pair and the positions of surplus "}}"."""
+    closed: dict[int, int] = {}
+    surplus: list[int] = []
+    open_runs: list[tuple[int, int]] = []  # (position, number of "{" left)
+    for run in _BRACE_RUN_RE.finditer(text):
+        position, left = run.start(), len(run.group())
+        if text[position] == "{":
+            open_runs.append((position, left))
+            continue
+        while left >= 2 and open_runs:
+            start, count = open_runs.pop()
+            size = min(left, count, 3)
+            position += size
+            left -= size
+            count -= size
+            closed[start + count] = position
+            if count >= 2:
+                open_runs.append((start, count))
+        if left >= 2:
+            surplus.append(position)
+    return closed, surplus
+
+
+def _without_calls(text: str, start: int, end: int, closed: dict[int, int]) -> str:
+    """text[start:end] without the {{...}} calls in it."""
+    parts = []
+    while (opening := text.find("{{", start, end)) != -1:
+        parts.append(text[start:opening])
+        start = closed.get(opening, opening + 2)
+    parts.append(text[start:end])
+    return "".join(parts)
+
+
+def _broken_infobox_excerpt(wikitext: str) -> str | None:
+    """An excerpt of at most _EXCERPT_LENGTH characters if the braces of
+    an Infobox Leichtathlet call don't balance, else None. Scans the text
+    itself, since mwparserfromhell gives no hint: it returns no template
+    at all for an unclosed call. The two cases:
+
+    * the infobox, or a call nested in it, is never closed: the excerpt
+      starts at the infobox;
+    * a surplus "}}" ends the infobox early: the excerpt is centered on
+      that place. Only recognized if the infobox's own "}}" follows
+      directly or after lost parameters, so a stray "}}" elsewhere in
+      the article doesn't count."""
+    text = _mask_literals(wikitext)
+    closed, surplus = _match_braces(text)
+    for name in _CALL_NAME_RE.finditer(text):
+        if _normalize_template_name(name.group()) not in TEMPLATE_NAMES:
+            continue
+        start = name.start() - 2
+        if (end := closed.get(start)) is None:
+            return wikitext[start : start + _EXCERPT_LENGTH]
+        if (stray := next((pos for pos in surplus if pos >= end), None)) is None:
+            continue
+        rest = _without_calls(text, end, stray, closed)
+        if not rest.strip() or _LOST_PARAM_RE.search(rest.partition("{|")[0]):
+            start = max(start, end - _EXCERPT_LENGTH // 2)
+            return wikitext[start : start + _EXCERPT_LENGTH]
+    return None
+
+
+@dataclass(frozen=True)
+class Infobox:
+    """What a page's wikitext says about its Infobox Leichtathlet: the
+    parsed parameters, plus the raw details parsing loses. Deliberately
+    never holds the whole page, so the cache could be reduced to the
+    infobox calls (#120)."""
+
+    calls: tuple[str, ...] = ()  # raw text of every call, in page order
+    params: dict[str, str] | None = None  # of the first call; None without one
+    # The first call's (name, value) pairs as written, including repeated
+    # parameters and empty values.
+    ordered_params: tuple[tuple[str, str], ...] = ()
+    # Set if the braces don't balance, see _broken_infobox_excerpt. There
+    # may be no calls and params then.
+    broken_excerpt: str | None = None
+
+
+def parse_infobox(wikitext: str) -> Infobox:
+    """Everything the rules need to know about a page's infobox. Without
+    an infobox, all fields are empty."""
+    templates = find_infoboxes(wikitext)
+    first = templates[0] if templates else None
+    return Infobox(
+        calls=tuple(str(template) for template in templates),
+        params=extract_params(first) if first is not None else None,
+        ordered_params=_ordered_params(first) if first is not None else (),
+        broken_excerpt=_broken_infobox_excerpt(wikitext),
+    )
+
+
+def parse_infobox_params(wikitext: str) -> dict[str, str] | None:
+    """Only the parameters of parse_infobox: None if the template wasn't
+    found."""
+    return parse_infobox(wikitext).params
 
 
 def extract_template_names(value):

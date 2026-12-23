@@ -923,7 +923,8 @@ documented there keeps working.
 * `throttle.py` -- paces API requests across all runs on the same
   machine via a shared lock file, see
   [Running Several Scans at Once](#running-several-scans-at-once)
-* `parse.py` -- extracts the infobox parameters from the wikitext
+* `parse.py` -- extracts the infobox parameters and raw infobox calls
+  from the wikitext
   (`mwparserfromhell`) and parses (possibly incomplete) date values
 * `rules.py` -- the rule set
 * `suppress.py` -- loads and matches the suppressions of known false
