@@ -1089,6 +1089,130 @@ def test_height_weight_real_bolt_plausible_no_finding(bolt_params):
 
 
 # ---------------------------------------------------------------------
+# parameter names
+# ---------------------------------------------------------------------
+
+
+def _parameter_name_findings(params):
+    return [f for f in check(params) if f.rule_id.startswith("parameter_")]
+
+
+@pytest.mark.parametrize(
+    ("name", "suggestion"),
+    [
+        ("medallien", "medaillen"),
+        ("karierreende", "karriereende"),
+        ("größe", "groesse"),  # umlauts are spelled out in the real name
+        ("medaillenspiegl", "Medaillenspiegel"),  # wrong case and a typo
+    ],
+)
+def test_misspelled_parameter_name_is_flagged_with_a_hint(name, suggestion):
+    [finding] = _parameter_name_findings({"status": "z", name: "2012"})
+    assert finding.rule_id == "parameter_unknown"
+    assert finding.severity == "medium"
+    assert finding.params == [name]
+    assert finding.message == (
+        f"The infobox has no parameter named '{name}'. Did you mean '{suggestion}'?"
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "website",
+        "karrierebeginn",  # shares a word with karriereende, but is no typo of it
+        "2008",  # a stray "|2008 = ...", not an unnamed value
+    ],
+)
+def test_unknown_parameter_name_without_similar_name_has_no_hint(name):
+    [finding] = _parameter_name_findings({name: "2004"})
+    assert finding.rule_id == "parameter_unknown"
+    assert finding.message == f"The infobox has no parameter named '{name}'."
+
+
+@pytest.mark.parametrize(
+    ("name", "correct"),
+    [
+        ("Status", "status"),
+        ("GEBURTSTAG", "geburtstag"),
+        ("medaillenspiegel", "Medaillenspiegel"),
+    ],
+)
+def test_parameter_name_in_wrong_case_is_flagged(name, correct):
+    [finding] = _parameter_name_findings({name: "1. Mai 1990"})
+    assert finding.rule_id == "parameter_wrong_case"
+    assert finding.severity == "high"
+    assert finding.params == [name]
+    assert f"'{name}'" in finding.message
+    assert f"must be written '{correct}'" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("wikitext", "names", "quoted"),
+    [
+        ("|status=a|[[Berlin]]", ["1"], ["[[Berlin]]"]),
+        # The first unnamed value is empty and thus ignored; the second
+        # one keeps its number.
+        ("|status=a||LG Nord Berlin", ["2"], ["LG Nord Berlin"]),
+        # A line break in the value, and a value too long to quote.
+        ("|Berlin<br />\nLeipzig", ["1"], ["Berlin<br /> Leipzig"]),
+        ("|" + 61 * "x", ["1"], [60 * "x" + "..."]),
+        ("|" + 60 * "x", ["1"], [60 * "x"]),
+        ("|Berlin|Leipzig", ["1", "2"], ["Berlin", "Leipzig"]),
+    ],
+)
+def test_value_without_a_name_is_reported_as_such(wikitext, names, quoted):
+    params = parse.parse_infobox_params(f"{{{{Infobox Leichtathlet{wikitext}}}}}")
+    findings = _parameter_name_findings(params)
+    assert {f.rule_id for f in findings} == {"parameter_unknown"}
+    assert [f.params for f in findings] == [[name] for name in names]
+    assert [f.message for f in findings] == [
+        f"The value '{value}' is given without a parameter name "
+        "(expected '| name = value')."
+        for value in quoted
+    ]
+
+
+def test_every_documented_parameter_name_no_finding():
+    # The names in the template's TemplateData, plus "ß" (see README).
+    names = [
+        "kurzname",
+        "langname",
+        "bild",
+        "bildbeschreibung",
+        "nation",
+        "geburtstag",
+        "geburtsort",
+        "geburtsland",
+        "groesse",
+        "gewicht",
+        "beruf",
+        "sterbedatum",
+        "sterbeort",
+        "sterbeland",
+        "disziplin",
+        "bestleistung",
+        "verein",
+        "trainer",
+        "nationalkader",
+        "status",
+        "karriereende",
+        "Medaillenspiegel",
+        "medaillen",
+        "update",
+        "ß",
+    ]
+    assert _parameter_name_findings(dict.fromkeys(names, "x")) == []
+
+
+def test_unknown_and_wrong_case_parameters_without_value_no_finding():
+    params = parse.parse_infobox_params(
+        "{{Infobox Leichtathlet|status=a|website=|Trainer= <!-- offen -->|}}"
+    )
+    assert _parameter_name_findings(params) == []
+
+
+# ---------------------------------------------------------------------
 # nation
 # ---------------------------------------------------------------------
 
