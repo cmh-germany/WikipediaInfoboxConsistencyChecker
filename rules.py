@@ -14,6 +14,7 @@ from typing import NamedTuple
 from parse import (
     MEDAL_YEAR_MAX,
     MEDAL_YEAR_MIN,
+    Infobox,
     date_range,
     extract_implausible_medal_years,
     extract_incomplete_medal_entries,
@@ -217,6 +218,7 @@ class Context:
     today: date | None = None
     nation_exists: dict | None = None  # {"Vorlage:GER": True, ...}, optional
     discipline_exists: dict | None = None  # {"100-Meter-Lauf": True, ...}, optional
+    infobox: Infobox | None = None  # raw details that params loses, optional
 
     def get(self, key):
         """Like dict.get, but defaults to "" (not None) and strips
@@ -1432,13 +1434,8 @@ def run_all_checks(
     discipline_exists=None,
     skip_rules: frozenset[str] = frozenset(),
 ):
-    """Runs every rule in ALL_RULES against the given infobox params and
-    returns all findings, sorted from most to least severe. A check
-    function is skipped entirely if every rule ID it can emit is in
-    `skip_rules` (disabled or suppressed); one that only partly is
-    still runs, but its findings for skipped IDs are dropped here, so a
-    skipped ID behaves the same whether or not it shares a function
-    with other IDs."""
+    """Shorthand for run_checks that builds the Context itself, for
+    callers that only have the parsed params."""
     ctx = Context(
         params=params,
         categories=categories or [],
@@ -1446,6 +1443,17 @@ def run_all_checks(
         nation_exists=nation_exists,
         discipline_exists=discipline_exists,
     )
+    return run_checks(ctx, skip_rules)
+
+
+def run_checks(ctx: Context, skip_rules: frozenset[str] = frozenset()) -> list[Finding]:
+    """Runs every rule in ALL_RULES against the given context and
+    returns all findings, sorted from most to least severe. A check
+    function is skipped entirely if every rule ID it can emit is in
+    `skip_rules` (disabled or suppressed); one that only partly is
+    still runs, but its findings for skipped IDs are dropped here, so a
+    skipped ID behaves the same whether or not it shares a function
+    with other IDs."""
     findings: list[Finding] = []
     for rule, rule_ids in CHECK_RULE_IDS.items():
         if rule_ids <= skip_rules:

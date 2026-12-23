@@ -470,7 +470,8 @@ def run_check(
         # Bolt"), so suppressions and JSON keys match a --scan's.
         title = page.get("title", title)
 
-    params = parse.parse_infobox_params(wikitext)
+    infobox = parse.parse_infobox(wikitext)
+    params = infobox.params
     if params is None:
         print(
             "No Infobox Leichtathlet embedding found in "
@@ -496,15 +497,14 @@ def run_check(
     if discipline:
         discipline_exists = fetch.templates_exist(session, [discipline])
 
-    findings = finding_filter.apply(
-        rules.run_all_checks(
-            params,
-            categories=categories,
-            nation_exists=nation_exists,
-            discipline_exists=discipline_exists,
-            skip_rules=skipped,
-        )
+    ctx = rules.Context(
+        params=params,
+        categories=categories,
+        nation_exists=nation_exists,
+        discipline_exists=discipline_exists,
+        infobox=infobox,
     )
+    findings = finding_filter.apply(rules.run_checks(ctx, skipped))
     findings, suppressed = store.partition(title, findings, params)
     _print_findings(title, findings)
     _print_suppressed(suppressed, finding_filter.include_suppressed)
@@ -612,10 +612,11 @@ def run_scan(
     all_nation_codes = set()
     all_disciplines = set()
     for title, data in pages.items():
-        params = parse.parse_infobox_params(data["wikitext"])
+        infobox = parse.parse_infobox(data["wikitext"])
+        params = infobox.params
         if params is None:
             continue
-        parsed[title] = (params, data["categories"])
+        parsed[title] = (infobox, params, data["categories"])
         all_nation_codes.update(rules.nation_codes_to_check(params.get("nation", "")))
         discipline = rules.discipline_candidate(params.get("disziplin", ""))
         if discipline:
@@ -642,16 +643,15 @@ def run_scan(
         path=suppress.default_path(),
         include_suppressed=finding_filter.include_suppressed,
     )
-    for title, (params, categories) in parsed.items():
-        findings = finding_filter.apply(
-            rules.run_all_checks(
-                params,
-                categories=categories,
-                nation_exists=nation_exists,
-                discipline_exists=discipline_exists,
-                skip_rules=skipped,
-            )
+    for title, (infobox, params, categories) in parsed.items():
+        ctx = rules.Context(
+            params=params,
+            categories=categories,
+            nation_exists=nation_exists,
+            discipline_exists=discipline_exists,
+            infobox=infobox,
         )
+        findings = finding_filter.apply(rules.run_checks(ctx, skipped))
         results[title], suppressed = store.partition(title, findings, params)
         suppression_view.add_article(title, params, results[title], suppressed)
 
