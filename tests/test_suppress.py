@@ -8,7 +8,8 @@ from dataclasses import replace
 import pytest
 
 import suppress
-from rules import Finding, run_all_checks
+from parse import parse_infobox
+from rules import Context, Finding, run_all_checks, run_checks
 from suppress import Suppression, SuppressionFileError, SuppressionStore
 
 PARAMS = {"status": "a", "sterbedatum": "2020-01-01", "geburtsort": "Berlin"}
@@ -155,6 +156,41 @@ def test_unknown_parameters_are_suppressed_one_by_one():
     assert store.match("Athlete", unnamed, params) is None
     edited = {**params, "website": "example.com"}
     assert store.match("Athlete", website, edited) is None
+
+
+def _duplicated_verein(first, last):
+    """The parameter_duplicated finding for verein, and the params."""
+    infobox = parse_infobox(
+        f"{{{{Infobox Leichtathlet|verein={first}|verein={last}|status=z}}}}"
+    )
+    assert infobox.params is not None
+    findings = run_checks(Context(infobox.params, infobox=infobox))
+    [finding] = [f for f in findings if f.rule_id == "parameter_duplicated"]
+    return finding, infobox.params
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "still_suppressed"),
+    [
+        ("SC Halle", "", True),
+        ("SC Chemie Halle", "", False),  # the lost value, not in the params
+        ("SC Halle", "USC Mainz", False),
+    ],
+)
+def test_duplicated_parameter_suppression_lapses_when_a_value_changes(
+    first, last, still_suppressed
+):
+    finding, params = _duplicated_verein("SC Halle", "")
+    entry = Suppression(
+        finding.rule_id, "Athlete", suppress.fingerprint(finding, params)
+    )
+    match = SuppressionStore([entry]).match("Athlete", *_duplicated_verein(first, last))
+    assert (match is entry) == still_suppressed
+
+
+def test_fingerprint_of_findings_without_extra_values_stays_the_same():
+    # A changed fingerprint would silently void users' suppressions.
+    assert suppress.fingerprint(FINDING, PARAMS) == "5f42c2853f76"
 
 
 def test_suppressed_rules_only_lists_whole_rule_entries():

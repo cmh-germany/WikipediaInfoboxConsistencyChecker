@@ -91,6 +91,23 @@ def test_extract_params_ignores_comments_in_parameter_names():
     assert parse.parse_infobox_params(wikitext) == {"verein": "SC Halle"}
 
 
+@pytest.mark.parametrize(
+    ("last_value", "expected"),
+    [
+        ("USC Mainz", {"status": "z", "verein": "USC Mainz"}),
+        # MediaWiki uses the last value even if it is empty.
+        ("", {"status": "z"}),
+        ("<!-- unbekannt -->", {"status": "z"}),
+    ],
+)
+def test_extract_params_last_value_of_a_repeated_parameter_wins(last_value, expected):
+    wikitext = (
+        "{{Infobox Leichtathlet\n| verein = SC Halle\n| status = z\n"
+        f"| verein = {last_value}\n}}}}"
+    )
+    assert parse.parse_infobox_params(wikitext) == expected
+
+
 def test_parse_infobox_params_returns_none_without_template():
     assert parse.parse_infobox_params("Just some article text.") is None
 
