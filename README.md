@@ -684,11 +684,13 @@ flagged:
 | `height_implausible` / `weight_implausible` | high | Implausible height/weight |
 | `nation_code_unknown` | high | Unknown nation code |
 | `nation_code_wrong_case` | high | Nation code in the wrong letter case |
+| `parameter_wrong_case` | high | Parameter name in the wrong letter case |
 | `career_end_before_medal` | medium | Career end before the most recent medal year |
 | `medal_year_implausible` | medium | Implausible medal year |
 | `medal_link_year_mismatch` | medium | Medal link leads to a different year |
 | `medal_entry_incomplete` | medium | Incomplete medal entry |
 | `discipline_link_unknown` | medium | Unknown discipline link |
+| `parameter_unknown` | medium | Unknown parameter name |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |
 | `career_end_despite_paused` | low | Career end given despite paused status |
@@ -715,6 +717,15 @@ template (`{{FN|...}}`, `{{#tag:ref|...}}`, ...) or a comment is ignored,
 while a decimal comma is reported with or without a footnote after it
 (`1,85<ref>...</ref>`). A comma in other visible text after the number
 (`185 <small>(2019, laut Verband)</small>`) still counts.
+
+`parameter_unknown` and `parameter_wrong_case` report parameters the
+infobox silently ignores: a name it doesn't know (`medallien`, with a "Did
+you mean" hint if a known name is very similar), or a known one in the
+wrong letter case (`Status` instead of `status`; only `Medaillenspiegel`
+starts with a capital letter). A value without a name (`| foo`) is reported
+as such, under `parameter_unknown`. Parameters without a value are ignored.
+The known names are those in the template's TemplateData, plus `ß`, a
+display switch for Swiss articles that the template reads as well.
 
 The `..._in_future` rules only report a date that lies entirely after
 today, so the current year or month is never in the future. For `update`,
@@ -1215,6 +1226,13 @@ both genuinely incomplete: a truncated last entry (`Bronze | Medellín
 forms such as `Kopf=`, a struck-through medal (`<s>Gold</s>`), a
 placing instead of a color (`Platz 5`) or a `|` inside a link aren't
 reported.
+
+**`parameter_unknown`/`parameter_wrong_case` (issue #36):** validated
+against the same 1,473 cached articles (the first ones the API lists, not
+a random sample) in December 2026. No article is reported: every
+parameter with a value has a known name in the right letter case. The
+rules are therefore a safety net, mainly for new drafts, and are covered
+by the tests only.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
