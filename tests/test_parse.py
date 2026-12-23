@@ -17,11 +17,11 @@ import parse
 from parse import DateParts
 
 # ---------------------------------------------------------------------
-# find_infobox / extract_params / parse_infobox_params
+# find_infoboxes / extract_params / parse_infobox_params
 # ---------------------------------------------------------------------
 
 
-def test_find_infobox_amid_surrounding_article_text(bolt_wikitext):
+def test_find_infoboxes_amid_surrounding_article_text(bolt_wikitext):
     wikitext = (
         "'''Usain Bolt''' (* 21. August 1986) ist ein ehemaliger "
         "jamaikanischer Sprinter.\n\n== Karriere ==\n"
@@ -29,28 +29,26 @@ def test_find_infobox_amid_surrounding_article_text(bolt_wikitext):
         + "\n\n== Weblinks ==\n* [https://iaaf.org Profil]\n"
         "[[Kategorie:Leichtathlet (Jamaika)]]\n"
     )
-    template = parse.find_infobox(wikitext)
-    assert template is not None
-    assert "kurzname" in str(template)
+    assert [str(t) for t in parse.find_infoboxes(wikitext)] == [bolt_wikitext.strip()]
 
 
-def test_find_infobox_strips_comment_right_after_template_name(bolt_wikitext):
+def test_find_infoboxes_strips_comment_right_after_template_name(bolt_wikitext):
     # bolt_wikitext itself has "{{Infobox Leichtathlet\n<!-- ... -->\n| ..."
     # -- the comment is part of the raw template name until the first
     # "|", so this is a real-world regression test for comment
     # stripping in _normalize_template_name.
     assert "<!--" in bolt_wikitext.split("|", 1)[0]
-    assert parse.find_infobox(bolt_wikitext) is not None
+    assert len(parse.find_infoboxes(bolt_wikitext)) == 1
 
 
-def test_find_infobox_returns_none_when_absent():
+def test_find_infoboxes_returns_nothing_when_absent():
     wikitext = "'''Foo Bar''' war ein Politiker.\n{{Infobox Politiker|name=Foo}}"
-    assert parse.find_infobox(wikitext) is None
+    assert parse.find_infoboxes(wikitext) == []
 
 
-def test_find_infobox_case_and_underscore_insensitive():
+def test_find_infoboxes_case_and_underscore_insensitive():
     wikitext = "{{infobox_leichtathlet|kurzname=Foo}}"
-    assert parse.find_infobox(wikitext) is not None
+    assert len(parse.find_infoboxes(wikitext)) == 1
 
 
 def test_extract_params_real_bolt_values(bolt_params):
@@ -73,6 +71,7 @@ def test_extract_params_drops_empty_fields(bolt_params):
 def test_extract_params_comment_only_value_is_not_a_real_value():
     wikitext = "{{Infobox Leichtathlet|karriereende = <!-- Medaillen -->|status=a}}"
     params = parse.parse_infobox_params(wikitext)
+    assert params is not None
     assert "karriereende" not in params
     assert params["status"] == "a"
 
@@ -85,8 +84,172 @@ def test_extract_params_multi_template_nation_real_drechsler(drechsler_params):
     assert drechsler_params["nation"] == "{{GDR|2=DDR}}, {{DEU}}"
 
 
+def test_extract_params_ignores_comments_in_parameter_names():
+    wikitext = (
+        "{{Infobox Leichtathlet\n| <!-- Verein -->verein<!-- aktuell --> = SC Halle\n}}"
+    )
+    assert parse.parse_infobox_params(wikitext) == {"verein": "SC Halle"}
+
+
 def test_parse_infobox_params_returns_none_without_template():
     assert parse.parse_infobox_params("Just some article text.") is None
+
+
+# ---------------------------------------------------------------------
+# parse_infobox
+# ---------------------------------------------------------------------
+
+_ARTICLE_TEXT = (
+    "\n\n'''Heike Muster''' ist eine Weitspringerin.<ref>{{Internetquelle\n"
+    "|url=https://example.org\n|titel=Profil\n}}</ref>\n"
+    '{| class="wikitable"\n| style="width:5em" | 1998\n|}\n'
+)
+
+
+def test_parse_infobox_returns_every_call_but_reads_the_first():
+    first = "{{Infobox Leichtathlet\n| kurzname = Heike Muster\n}}"
+    second = "{{Infobox Leichtathlet|kurzname=Jana Muster}}"
+    infobox = parse.parse_infobox(first + _ARTICLE_TEXT + second)
+    assert infobox.calls == (first, second)
+    assert infobox.params == {"kurzname": "Heike Muster"}
+    assert infobox.ordered_params == (("kurzname", "Heike Muster"),)
+    assert infobox.broken_excerpt is None
+
+
+def test_parse_infobox_keeps_repeated_and_empty_params_in_order():
+    infobox = parse.parse_infobox(
+        "{{Infobox Leichtathlet\n| verein = SC Halle <!-- bis 1990 -->\n"
+        "| status = <!-- a/z -->\n| <!-- neu -->verein = USC Mainz\n}}"
+    )
+    assert infobox.ordered_params == (
+        ("verein", "SC Halle"),
+        ("status", ""),
+        ("verein", "USC Mainz"),
+    )
+
+
+def test_parse_infobox_without_infobox_is_empty():
+    assert parse.parse_infobox(_ARTICLE_TEXT) == parse.Infobox()
+
+
+@pytest.mark.parametrize(
+    "hidden",
+    [
+        "<!-- {{Infobox Leichtathlet|kurzname=Alt}} -->",
+        "<nowiki>{{Infobox Leichtathlet|kurzname=Alt}}</nowiki>",
+        # Openings only: these must not count as unclosed infoboxes.
+        "<!-- {{Infobox Leichtathlet|kurzname=Alt -->",
+        "<nowiki>{{Infobox Leichtathlet|</nowiki>",
+        '<syntaxhighlight lang="text">{{Infobox Leichtathlet|</syntaxhighlight>',
+    ],
+)
+def test_parse_infobox_ignores_openings_in_comments_and_nowiki(hidden):
+    assert parse.parse_infobox(hidden + _ARTICLE_TEXT) == parse.Infobox()
+
+
+@pytest.mark.parametrize(
+    "wikitext",
+    [
+        # The infobox itself.
+        "{{Infobox Leichtathlet\n| kurzname = Heike Muster\n",
+        # A nested call.
+        "{{Infobox Leichtathlet\n| medaillen = {{Medaillen Sommersport\n"
+        "| Gold | Rom 1987 | Weitsprung\n| verein = SC Halle\n}}",
+        # Two infobox openings, only the first one unclosed.
+        "{{Infobox Leichtathlet\n| kurzname = A\n{{Infobox Leichtathlet|kurzname=B}}",
+        # A self-closing <nowiki /> hides nothing after it.
+        "<nowiki />{{Infobox Leichtathlet\n| kurzname = A\n<nowiki>*</nowiki>",
+    ],
+)
+def test_parse_infobox_unclosed_call_gives_excerpt_from_infobox_start(wikitext):
+    infobox = parse.parse_infobox("Vorspann " + wikitext + _ARTICLE_TEXT)
+    assert infobox.broken_excerpt is not None
+    start = wikitext.index("{{Infobox")
+    assert (wikitext + _ARTICLE_TEXT)[start:].startswith(infobox.broken_excerpt)
+
+
+def test_parse_infobox_unclosed_call_is_not_found_by_the_parser():
+    infobox = parse.parse_infobox(
+        "{{Infobox Leichtathlet\n| nation = {{GER\n}}" + _ARTICLE_TEXT
+    )
+    assert (infobox.calls, infobox.params, infobox.ordered_params) == ((), None, ())
+
+
+def test_parse_infobox_half_closed_nested_call_is_broken():
+    # mwparserfromhell takes "{{GER}" as text and still finds the infobox,
+    # but MediaWiki closes the nested call with the infobox's "}}".
+    infobox = parse.parse_infobox("{{Infobox Leichtathlet|nation={{GER}|status=a}}")
+    assert infobox.params == {"nation": "{{GER}", "status": "a"}
+    assert infobox.broken_excerpt is not None
+
+
+@pytest.mark.parametrize(
+    "after_early_end",
+    [
+        "\n| verein = SC Halle\n}}",
+        "|verein=SC Halle}}",
+        " (Weitsprung)|verein=SC Halle}}",
+        "\n{{Medaillen Sommersport|Gold|Rom 1987|Weitsprung}}\n| verein = SC Halle\n}}",
+        "<!-- Verein -->\n| verein = [[SC Halle]]\n| nation = {{GER}}\n}}",
+        # Nothing lost, but the infobox's own "}}" shows up in the article.
+        "\n}}",
+        "}}",
+        "<!-- Ende -->\n}}",
+    ],
+)
+def test_parse_infobox_surplus_braces_ending_it_early(after_early_end):
+    call = "{{Infobox Leichtathlet\n| kurzname = A\n| nation = {{GDR}}}}"
+    infobox = parse.parse_infobox(call + after_early_end + _ARTICLE_TEXT)
+    assert infobox.calls == (call,)
+    assert infobox.broken_excerpt is not None
+    assert infobox.broken_excerpt.startswith(call + after_early_end)
+
+
+def test_parse_infobox_surplus_braces_after_template_argument():
+    # "{{{1|A}}}" takes three of the five braces, the infobox two.
+    infobox = parse.parse_infobox("{{Infobox Leichtathlet|kurzname={{{1|A}}}}}\n}}")
+    assert infobox.broken_excerpt is not None
+
+
+@pytest.mark.parametrize(
+    "wikitext",
+    [
+        # Stray braces elsewhere in the article, after templates and
+        # tables whose lines look like parameters.
+        "{{Infobox Leichtathlet|kurzname=A}}" + _ARTICLE_TEXT + "}}",
+        "}} {{Infobox Leichtathlet|kurzname=A}}" + _ARTICLE_TEXT,
+        "{{Infobox Leichtathlet|kurzname=A}}" + _ARTICLE_TEXT + "{{GER",
+        "{{Rahmen|{{Infobox Leichtathlet|kurzname=A}}|breite=5}}",
+        "{{Infobox Leichtathlet|kurzname={{{1|A}}}|nation={{#if:x|{{GER}}}}}}",
+        "{{Infobox Leichtathlet|kurzname=A<!-- }} --><nowiki>{{</nowiki>|status=a}}",
+    ],
+)
+def test_parse_infobox_balanced_infobox_is_not_broken(wikitext):
+    infobox = parse.parse_infobox(wikitext)
+    assert infobox.params is not None
+    assert infobox.broken_excerpt is None
+
+
+@pytest.mark.parametrize(
+    "fixture_name",
+    ["bolt_wikitext", "owens_wikitext", "mihambo_wikitext", "drechsler_wikitext"],
+)
+def test_parse_infobox_real_articles_are_not_broken(fixture_name, request):
+    infobox = parse.parse_infobox(request.getfixturevalue(fixture_name))
+    assert len(infobox.calls) == 1
+    assert infobox.broken_excerpt is None
+
+
+def test_parse_infobox_excerpt_is_bounded_and_shows_the_early_end():
+    filler = "| sportart = Weitsprung\n" * 100
+    unclosed = parse.parse_infobox("{{Infobox Leichtathlet\n" + filler)
+    early = parse.parse_infobox(
+        "{{Infobox Leichtathlet\n" + filler + "| nation = {{GDR}}}}\n" + filler + "}}"
+    )
+    assert unclosed.broken_excerpt is not None
+    assert early.broken_excerpt is not None
+    assert len(unclosed.broken_excerpt) == len(early.broken_excerpt) == 300
+    assert "{{GDR}}}}" in early.broken_excerpt
 
 
 # ---------------------------------------------------------------------
