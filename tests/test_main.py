@@ -1958,6 +1958,47 @@ def test_include_suppressed_flag_is_passed_through(monkeypatch):
     assert calls[0]["finding_filter"].include_suppressed is True
 
 
+# The surplus "}}" after the nation ends the infobox early.
+_BROKEN_INFOBOX_PAGE = (
+    "{{Infobox Leichtathlet\n| verein = SC Halle\n| verein =\n"
+    "| nation = {{GDR}}}}\n| status = z\n}}\n" + "Artikeltext. " * 50 + "Seitenende"
+)
+
+
+@pytest.mark.parametrize("mode", ["check", "scan"])
+def test_raw_infobox_reaches_rules(monkeypatch, tmp_path, mode):
+    _stub_scan_with_high_and_low_findings(monkeypatch)
+    contexts: list[Any] = []
+
+    def recording_rule(ctx):
+        contexts.append(ctx)
+        return []
+
+    monkeypatch.setitem(
+        main.rules.CHECK_RULE_IDS, recording_rule, frozenset({"recording_rule"})
+    )
+    if mode == "check":
+        draft = tmp_path / "draft.wikitext"
+        draft.write_text(_BROKEN_INFOBOX_PAGE, encoding="utf-8")
+        main.run_check(str(draft))
+    else:
+        monkeypatch.setattr(
+            main.fetch,
+            "fetch_all_with_cache",
+            lambda session, titles, use_cache=True, overwrite_cache=False: {
+                "Heike Muster": {"wikitext": _BROKEN_INFOBOX_PAGE, "categories": []}
+            },
+        )
+        main.run_scan(output=str(tmp_path / "report.html"))
+
+    [ctx] = contexts
+    assert ctx.infobox == main.parse.parse_infobox(_BROKEN_INFOBOX_PAGE)
+    assert ctx.infobox.calls and ctx.infobox.broken_excerpt
+    assert ("verein", "") in ctx.infobox.ordered_params
+    # Never the whole page (see #120).
+    assert "Seitenende" not in repr(ctx)
+
+
 def test_run_check_hides_suppressed_finding_and_prints_hint(tmp_path, capsys):
     _write_suppressions(
         {"rule_id": "career_end_despite_active", "article": "draft.wikitext"}
@@ -2008,6 +2049,7 @@ def test_run_check_include_suppressed_lists_them_marked(tmp_path, capsys):
 def test_run_check_suppression_lapses_when_field_changes(tmp_path, capsys):
     draft = _high_and_low_draft(tmp_path)
     params = main.parse.parse_infobox_params(_HIGH_AND_LOW_WIKITEXT)
+    assert params is not None
     finding = next(
         f
         for f in main.rules.run_all_checks(params)
