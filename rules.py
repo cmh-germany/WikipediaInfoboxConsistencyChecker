@@ -5,6 +5,7 @@ rules can simply be added and registered in CHECK_RULE_IDS (together
 with the rule IDs they emit) without touching existing rules.
 """
 
+import difflib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -97,6 +98,8 @@ RULE_TITLES = {
     "weight_not_numeric": "Weight is not a plain number",
     "height_implausible": "Implausible height",
     "weight_implausible": "Implausible weight",
+    "parameter_unknown": "Unknown parameter name",
+    "parameter_wrong_case": "Parameter name in the wrong letter case",
     "nation_nonstandard_format": "Nation field in a non-standard format",
     "nation_code_unknown": "Unknown nation code",
     "nation_code_wrong_case": "Nation code in the wrong letter case",
@@ -846,6 +849,123 @@ def check_height_weight_plausibility(ctx: Context) -> list[Finding]:
     return findings
 
 
+# The 24 parameters in the TemplateData of Vorlage:Infobox Leichtathlet
+# (December 2026), in its exact letter case, plus "ß": the template reads
+# that one too (a display switch for Swiss articles), but TemplateData
+# doesn't list it.
+KNOWN_PARAMETERS = frozenset(
+    {
+        "kurzname",
+        "langname",
+        "bild",
+        "bildbeschreibung",
+        "nation",
+        "geburtstag",
+        "geburtsort",
+        "geburtsland",
+        "groesse",
+        "gewicht",
+        "beruf",
+        "sterbedatum",
+        "sterbeort",
+        "sterbeland",
+        "disziplin",
+        "bestleistung",
+        "verein",
+        "trainer",
+        "nationalkader",
+        "status",
+        "karriereende",
+        "Medaillenspiegel",
+        "medaillen",
+        "update",
+        "ß",
+    }
+)
+_KNOWN_PARAMETERS_BY_LOWERCASE = {name.lower(): name for name in KNOWN_PARAMETERS}
+
+# The documented names spell umlauts out ("groesse"), so "größe" is only
+# recognizable as a near miss once it's spelled out too.
+_SPELL_OUT_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+
+# Strict enough to suggest only likely typos ("medallien"), not a known
+# name that merely shares a word ("karrierebeginn", "sterbetag").
+_SIMILAR_NAME_CUTOFF = 0.8
+
+# The number a value without a name gets as its name ("| foo" is the same
+# as "| 1 = foo"). At most two digits, so a year isn't mistaken for one.
+_UNNAMED_VALUE_RE = re.compile(r"[1-9][0-9]?")
+
+_MAX_QUOTED_VALUE_LENGTH = 60
+
+
+def _similar_parameter(name: str) -> str | None:
+    """The known parameter `name` is most likely a typo of, if any."""
+    close = difflib.get_close_matches(
+        name.lower().translate(_SPELL_OUT_UMLAUTS),
+        _KNOWN_PARAMETERS_BY_LOWERCASE,
+        n=1,
+        cutoff=_SIMILAR_NAME_CUTOFF,
+    )
+    return _KNOWN_PARAMETERS_BY_LOWERCASE[close[0]] if close else None
+
+
+def _shortened(value: str) -> str:
+    """`value` on one line, cut off if long: a stray value can be
+    anything, up to a whole medal table."""
+    text = " ".join(value.split())
+    if len(text) <= _MAX_QUOTED_VALUE_LENGTH:
+        return text
+    return text[:_MAX_QUOTED_VALUE_LENGTH].rstrip() + "..."
+
+
+def check_parameter_names(ctx: Context) -> list[Finding]:
+    """Flags parameters the template doesn't know. It silently ignores
+    them, so the value never shows up in the infobox, and no other rule
+    looks at it either. Names are case-sensitive: "Status" is a different,
+    unknown parameter, but the intended one is certain, so it gets its own,
+    more severe finding instead of parameter_unknown. Empty parameters are
+    ignored, since they'd show nothing anyway."""
+    findings = []
+    for name in ctx.params:
+        if name in KNOWN_PARAMETERS or not ctx.get(name):
+            continue
+        if correct_name := _KNOWN_PARAMETERS_BY_LOWERCASE.get(name.lower()):
+            findings.append(
+                Finding(
+                    "parameter_wrong_case",
+                    HIGH,
+                    f"The parameter name '{name}' is in the wrong letter case: "
+                    f"it must be written '{correct_name}'.",
+                    params=[name],
+                    note=(
+                        "Parameter names are case-sensitive, so the infobox "
+                        "ignores this value."
+                    ),
+                )
+            )
+            continue
+        if _UNNAMED_VALUE_RE.fullmatch(name):
+            message = (
+                f"The value '{_shortened(ctx.get(name))}' is given without a "
+                "parameter name (expected '| name = value')."
+            )
+        else:
+            message = f"The infobox has no parameter named '{name}'."
+            if similar := _similar_parameter(name):
+                message += f" Did you mean '{similar}'?"
+        findings.append(
+            Finding(
+                "parameter_unknown",
+                MEDIUM,
+                message,
+                params=[name],
+                note="The infobox ignores this value.",
+            )
+        )
+    return findings
+
+
 # All-lowercase codes ("ger") count too: the infobox looks them up just
 # the same and they render wrong, so they belong to the wrong-case check
 # rather than to the plain-text format hint -- but only if the uppercase
@@ -1405,6 +1525,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         for label in ("height", "weight")
         for kind in ("comma_format", "not_numeric", "implausible")
     ),
+    check_parameter_names: frozenset({"parameter_unknown", "parameter_wrong_case"}),
     check_nation_code: frozenset(
         {"nation_nonstandard_format", *NATION_EXISTENCE_RULE_IDS}
     ),

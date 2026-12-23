@@ -10,7 +10,7 @@ import pytest
 
 import suppress
 from report import SuppressionView, article_url, generate_html_report
-from rules import RULE_TITLES, Finding
+from rules import RULE_TITLES, Finding, run_all_checks
 from suppress import Suppression, SuppressionStore
 
 
@@ -95,6 +95,19 @@ def test_note_column_shows_dash_when_absent(tmp_path):
     html = output.read_text(encoding="utf-8")
     # Both the params and note cells fall back to a dash for this finding.
     assert html.count("&ndash;</td>") == 2
+
+
+def test_unknown_parameter_name_is_escaped(tmp_path):
+    # Unlike every other rule's, these params are whatever the article
+    # says, so markup in a name must not reach the page as HTML.
+    params = {"<small>club</small>": "LG Nord Berlin"}
+    output = tmp_path / "report.html"
+
+    generate_html_report({"Article A": run_all_checks(params)}, str(output))
+
+    html = output.read_text(encoding="utf-8")
+    assert "<code>&lt;small&gt;club&lt;/small&gt;</code>" in html
+    assert "<small>club" not in html
 
 
 def test_filter_note_shown_and_escaped_when_given(tmp_path):

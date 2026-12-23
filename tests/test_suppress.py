@@ -8,7 +8,7 @@ from dataclasses import replace
 import pytest
 
 import suppress
-from rules import Finding
+from rules import Finding, run_all_checks
 from suppress import Suppression, SuppressionFileError, SuppressionStore
 
 PARAMS = {"status": "a", "sterbedatum": "2020-01-01", "geburtsort": "Berlin"}
@@ -141,6 +141,20 @@ def test_partition_splits_active_and_suppressed():
     )
     assert active == [other]
     assert suppressed == [(FINDING, entry)]
+
+
+def test_unknown_parameters_are_suppressed_one_by_one():
+    # These findings are about names no other rule uses, and one article
+    # can have several of them.
+    params = {"website": "example.org", "1": "Berlin"}
+    website, unnamed = run_all_checks(params)
+    store = SuppressionStore(
+        [Suppression(website.rule_id, "Athlete", suppress.fingerprint(website, params))]
+    )
+    assert store.match("Athlete", website, params)
+    assert store.match("Athlete", unnamed, params) is None
+    edited = {**params, "website": "example.com"}
+    assert store.match("Athlete", website, edited) is None
 
 
 def test_suppressed_rules_only_lists_whole_rule_entries():
