@@ -108,8 +108,12 @@ def extract_params(template: Any) -> dict[str, str]:
     they contain), with HTML comments and surrounding whitespace
     stripped. Comments are common right after an empty field (e.g.
     "| karriereende = <!-- Medaillen -->" as a section divider) and
-    must not be mistaken for an actual value."""
-    return {name: value for name, value in _ordered_params(template) if value}
+    must not be mistaken for an actual value.
+
+    If a parameter is repeated, the last value wins even if it is empty,
+    like in MediaWiki, so empty values are only dropped afterwards."""
+    last_values = dict(_ordered_params(template))
+    return {name: value for name, value in last_values.items() if value}
 
 
 # What the brace scan must not look into: HTML comments, and tags whose
