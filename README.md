@@ -264,7 +264,13 @@ in place, lazily, the next time it's actually (re)fetched. Writes to
 corrupt it (and they share one request budget towards Wikipedia, see
 [Running Several Scans at Once](#running-several-scans-at-once)); if it's ever found corrupted anyway (e.g. an interrupted
 write from an older version of this tool), it's treated as empty and
-rebuilt rather than crashing the run. A collapsible
+rebuilt rather than crashing the run. Images that were found to exist are
+remembered in a second file, `image_cache.json`, for 30 days each, so a
+repeated full scan doesn't look up thousands of them again. Missing images
+are never stored but looked up in every scan, so an outdated entry can't
+cause a false finding. `--no-cache` ignores this file as well, and
+`--overwrite-cache` empties it and checks every image again; there is no
+warning about its age, since old entries simply expire. A collapsible
 list of every scanned article, with its finding count, is always included
 at the bottom of the report, collapsed by default. Each severity filter
 checkbox shows its finding count, e.g. "high (12)"; a severity with zero
@@ -309,8 +315,8 @@ the console.
 `--check` doesn't write an HTML report, so the flags that only make
 sense for a scan — `--limit`, `--output`, `--no-cache`,
 `--overwrite-cache` and `--open` — have no effect with it (`--check`
-never uses `cache.json`: an article name or URL is always loaded fresh
-from Wikipedia). Instead
+never uses `cache.json` or `image_cache.json`: an article name or URL is
+always loaded fresh from Wikipedia). Instead
 of silently ignoring them, the console prints one warning naming them,
 e.g. `Warning: ignoring --output, --open (--scan only) -- --check prints
 its findings to the console (use --json PATH to save them to a file).`;
@@ -510,9 +516,10 @@ Whenever something is hidden, the console prints a `Filter active: ...`
 line naming the active `--fail-on`/`--disable-rule` settings, and the
 HTML report repeats it in its header, so a filtered report isn't
 mistaken for a cleaner corpus. Since disabled rules aren't run at all,
-disabling `discipline_link_unknown`, `medal_event_link_without_logo`, or
-both `nation_code_unknown` and `nation_code_wrong_case`, also skips the
-Wikipedia lookups those rules need, which makes a run slightly faster.
+disabling `discipline_link_unknown`, `image_missing`,
+`medal_event_link_without_logo`, or both `nation_code_unknown` and
+`nation_code_wrong_case`, also skips the Wikipedia lookups those rules
+need, which makes a run slightly faster.
 
 ### Suppressing False Positives
 
@@ -685,6 +692,7 @@ flagged:
 | `medal_year_in_future` | high | Medal year in the future |
 | `medal_before_birth` | high | Medal year before birth |
 | `height_implausible` / `weight_implausible` | high | Implausible height/weight |
+| `image_missing` | high | Image file that doesn't exist |
 | `nation_code_unknown` | high | Unknown nation code |
 | `nation_code_wrong_case` | high | Nation code in the wrong letter case |
 | `parameter_wrong_case` | high | Parameter name in the wrong letter case |
@@ -966,9 +974,10 @@ documented there keeps working.
 ## Project Structure
 
 * `fetch.py` -- access to the MediaWiki API (article list, wikitext,
-  categories, existence check for nation templates, source of
-  `Vorlage:Medaillen Sommersport`), with a local cache
-  and age tracking for that cache; honors MediaWiki's `maxlag`
+  categories, existence check for nation templates, discipline links and
+  images, source of `Vorlage:Medaillen Sommersport`), with local caches
+  for articles (including age tracking) and existing images; honors
+  MediaWiki's `maxlag`
 * `throttle.py` -- paces API requests across all runs on the same
   machine via a shared lock file, see
   [Running Several Scans at Once](#running-several-scans-at-once)
@@ -1189,6 +1198,16 @@ documented there keeps working.
   the case of the first letter (`weitsprung` links to `Weitsprung`); any
   other case difference (`100-meter-Lauf`) is reported as
   `discipline_link_unknown`, without a suggested spelling.
+* `image_missing` checks the `bild` field, given as a file name
+  (`Foo.jpg`), with a namespace (`Datei:Foo.jpg`, also `File:`, `Bild:` or
+  `Image:`) or as one or more image links (`[[Datei:Foo.jpg|240px]]`). Like
+  Wikipedia, it accepts files from Wikimedia Commons as well as local ones,
+  and follows the redirect a renamed file leaves behind. Anything else is
+  skipped: templates, image links inside another tag, text without a file
+  extension, web addresses, and file names Wikipedia rejects as invalid.
+  `--scan` trusts an image it has found for 30 days (see `image_cache.json`
+  under [Usage](#usage)), so a recently deleted image may be noticed up to
+  30 days late; `--check` always looks it up.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -1312,6 +1331,13 @@ reported, most often links to the European (34) and World Championships
 (32). For 126 of them, the plain name shows the same text as the link did;
 for the other 28 it changes, mostly to the current name of a competition
 (`Junioreneuropameisterschaften` becomes "U20-Europameisterschaften").
+
+**`image_missing` (issue #38):** validated against the same 1,473 cached
+articles (the first ones the API lists, not a random sample) in December
+2026. 797 of them have a `bild`, naming 796 distinct files. All of them
+exist, all on Wikimedia Commons, so no article is reported. This also
+confirms that files on Commons aren't mistaken for missing ones, although
+the API marks them as `missing` on German Wikipedia.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

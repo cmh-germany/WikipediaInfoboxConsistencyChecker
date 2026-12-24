@@ -2396,6 +2396,41 @@ def test_caption_with_image_real_bolt_no_finding(bolt_params):
     assert "caption_without_image" not in finding_ids(check(bolt_params))
 
 
+def test_image_missing_is_flagged_for_each_missing_file():
+    # real: Otto Peltzer (image sizes shortened); only the signature is
+    # made to be missing here.
+    photo = "Datei:Bundesarchiv Bild 102-05769, Otto Peltzer.jpg"
+    signature = "Datei:Signatur Dr. Otto Peltzer.png"
+    params = {"bild": f"[[{photo}|250px]]\n[[{signature}|250px]]"}
+
+    findings = check(params, image_exists={photo: True, signature: False})
+
+    assert finding_ids(findings) == {"image_missing"}
+    [finding] = findings
+    assert finding.severity == "high"
+    assert finding.params == ["bild"]
+    assert signature in finding.message
+    assert len(check(params, image_exists={photo: False, signature: False})) == 2
+
+
+def test_image_missing_bare_file_name():
+    params = {"bild": "Rick Mitchell.jpg"}
+    title = "Datei:Rick Mitchell.jpg"
+    assert finding_ids(check(params, image_exists={title: False})) == {"image_missing"}
+    assert check(params, image_exists={title: True}) == []
+
+
+@pytest.mark.parametrize(
+    "image_exists",
+    [
+        pytest.param(None, id="not looked up"),
+        pytest.param({}, id="title rejected by the API"),
+    ],
+)
+def test_image_missing_skipped_without_lookup_result(image_exists):
+    assert check({"bild": "Rick Mitchell.jpg"}, image_exists=image_exists) == []
+
+
 # ---------------------------------------------------------------------
 # update
 # ---------------------------------------------------------------------

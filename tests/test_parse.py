@@ -1825,3 +1825,65 @@ def test_latest_career_end_range(value, expected):
 )
 def test_latest_career_end_year_ambiguous_or_unparseable_is_none(value):
     assert parse.latest_career_end_year(value) is None
+
+
+# ---------------------------------------------------------------------
+# image_file_titles
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("Rick Mitchell.jpg", ["Datei:Rick Mitchell.jpg"]),
+        ("Datei:Rick Mitchell.jpg", ["Datei:Rick Mitchell.jpg"]),
+        ("File:Rick Mitchell.jpg", ["Datei:Rick Mitchell.jpg"]),
+        ("bild: Rick Mitchell.jpg", ["Datei:Rick Mitchell.jpg"]),
+        ("IMAGE:Rick Mitchell.jpg", ["Datei:Rick Mitchell.jpg"]),
+        ("Rick Mitchell.jpg<!-- 1984 -->", ["Datei:Rick Mitchell.jpg"]),
+        ("Track &amp; Field.JPEG", ["Datei:Track & Field.JPEG"]),
+        ("[[Datei:Foo.jpg]]", ["Datei:Foo.jpg"]),
+        ("[[image:Foo.jpg|240px|Foo (''links'')]]", ["Datei:Foo.jpg"]),
+        # real: Otto Peltzer
+        (
+            "[[Datei:Bundesarchiv Bild 102-05769, Otto Peltzer.jpg|zentriert|250px]]\n"
+            "[[Datei:Signatur Dr. Otto Peltzer.png|250px|zentriert|"
+            "klasse=skin-invert-image|ohne Rahmen]]",
+            [
+                "Datei:Bundesarchiv Bild 102-05769, Otto Peltzer.jpg",
+                "Datei:Signatur Dr. Otto Peltzer.png",
+            ],
+        ),
+        # real: Pietro Mennea
+        (
+            "[[Datei:Pietro Mennea 1972.jpg|240px|Pietro Mennea (1972)]]<br />"
+            "<small>Pietro Mennea im Jahr 1972</small>",
+            ["Datei:Pietro Mennea 1972.jpg"],
+        ),
+        ("[[Datei:Foo.jpg|240px]] [[File:Foo.jpg|100px]]", ["Datei:Foo.jpg"]),
+    ],
+)
+def test_image_file_titles(value, expected):
+    assert parse.image_file_titles(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "kein Bild",
+        "Datei:",
+        "{{Bilderwunsch}}",
+        "{{PAGENAME}}.jpg",
+        "[[Datei:{{PAGENAME}}.jpg|240px]]",
+        "<!-- [[Datei:Foo.jpg|240px]] -->",
+        "[[Usain Bolt]]",
+        "[[:Datei:Foo.jpg]]",  # links to the file page, shows no image
+        "https://example.com/foto.jpg",
+        "''Foo.jpg''",
+        "<gallery>Foo.jpg</gallery>",
+        "Foo&#124;Bar.jpg",  # a decoded "|" would split the API's title list
+    ],
+)
+def test_image_file_titles_ignores_other_content(value):
+    assert parse.image_file_titles(value) == []

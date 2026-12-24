@@ -263,7 +263,7 @@ def _write_json(
 
 def _cache_status_note(use_cache: bool) -> str:
     """Composes the "(from cache where possible)" hint shown while
-    loading article content, centralized here so every caller
+    loading article content and checking images, centralized here so every caller
     advertises the cache status consistently -- in particular, so the
     hint never appears when --no-cache (use_cache=False) disabled the
     cache."""
@@ -543,12 +543,20 @@ def run_check(
 
     medal_aliases = _load_medal_aliases(session, [params.get("medaillen", "")], skipped)
 
+    image_titles = []
+    if "image_missing" not in skipped:
+        image_titles = parse.image_file_titles(params.get("bild", ""))
+    image_exists = None
+    if image_titles:
+        image_exists = fetch.files_exist(session, image_titles)
+
     ctx = rules.Context(
         params=params,
         categories=categories,
         nation_exists=nation_exists,
         discipline_exists=discipline_exists,
         medal_aliases=medal_aliases,
+        image_exists=image_exists,
         infobox=infobox,
     )
     findings = finding_filter.apply(rules.run_checks(ctx, skipped))
@@ -659,6 +667,7 @@ def run_scan(
     unreadable: list[str] = []
     all_nation_codes = set()
     all_disciplines = set()
+    all_images: set[str] = set()
     for title, data in pages.items():
         infobox = parse.parse_infobox(data["wikitext"])
         params = infobox.params
@@ -674,6 +683,7 @@ def run_scan(
         discipline = rules.discipline_candidate(params.get("disziplin", ""))
         if discipline:
             all_disciplines.add(discipline)
+        all_images.update(parse.image_file_titles(params.get("bild", "")))
 
     if unreadable:
         print(
@@ -703,6 +713,16 @@ def run_scan(
         skipped,
     )
 
+    image_exists = None
+    if "image_missing" not in skipped:
+        print(
+            f"Checking {len(all_images)} distinct image files"
+            f"{_cache_status_note(use_cache)} ..."
+        )
+        image_exists = fetch.files_exist_with_cache(
+            session, all_images, use_cache=use_cache, overwrite_cache=overwrite_cache
+        )
+
     print("Running rule checks ...")
     results = {}
     suppression_view = report.SuppressionView(
@@ -717,6 +737,7 @@ def run_scan(
             nation_exists=nation_exists,
             discipline_exists=discipline_exists,
             medal_aliases=medal_aliases,
+            image_exists=image_exists,
             infobox=infobox,
         )
         findings = finding_filter.apply(rules.run_checks(ctx, skipped))
@@ -779,7 +800,7 @@ def _scan_only_flags_given(args: argparse.Namespace) -> list[str]:
     """Names of the --scan-only flags given on the command line. Each is
     detected by its argparse default (None or False), which is why
     --output defaults to None rather than DEFAULT_REPORT_PATH. --check
-    never reads or writes cache.json, so the cache flags count too."""
+    never reads or writes the caches, so the cache flags count too."""
     given = {
         "--limit": args.limit is not None,
         "--output": args.output is not None,
@@ -846,15 +867,16 @@ def main():
     parser.add_argument(
         "--no-cache",
         action="store_true",
-        help="Ignore the local cache (cache.json) and reload everything "
-        "(--scan only; --check never uses the cache)",
+        help="Ignore the local caches (cache.json and image_cache.json) and "
+        "reload everything (--scan only; --check never uses the caches)",
     )
     parser.add_argument(
         "--overwrite-cache",
         action="store_true",
         help="Force a fresh fetch from Wikipedia for every scanned article, "
         "overwriting their entries in the local cache (cache.json) even if "
-        "already present. Use this to refresh outdated cached data -- the "
+        "already present, and check every image again instead of trusting "
+        "image_cache.json. Use this to refresh outdated cached data -- the "
         "tool suggests it automatically once the cache is 30+ days old "
         "(--scan only)",
     )
