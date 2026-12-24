@@ -378,7 +378,7 @@ python main.py --scan --fail-on none                      # show everything, nev
 |---|---|
 | `0` | Run completed; no finding is left after `--fail-on`, `--disable-rule` and [suppressions](#suppressing-false-positives) (by default: no findings at all) |
 | `1` | Run completed, and at least one finding reached the `--fail-on` severity (findings of [disabled rules](#hiding-rules-or-low-severity-findings) and [suppressed findings](#suppressing-false-positives) never count, even with `--include-suppressed`) |
-| `2` | The run failed (article/infobox not found, `--check` URL not an article on German Wikipedia, draft file unreadable, report or [JSON file](#machine-readable-json-output) couldn't be written, `suppressions.json` invalid) or the command-line arguments were invalid (e.g. an unknown `--fail-on` severity or `--disable-rule` rule ID) |
+| `2` | The run failed (article/infobox not found, infobox never closed while [`infobox_braces_unbalanced`](#severity-levels) is switched off, `--check` URL not an article on German Wikipedia, draft file unreadable, report or [JSON file](#machine-readable-json-output) couldn't be written, `suppressions.json` invalid) or the command-line arguments were invalid (e.g. an unknown `--fail-on` severity or `--disable-rule` rule ID) |
 
 If you're not using the tool in an automated setup, you can ignore the
 exit code entirely — a `1` does **not** mean the tool crashed. The
@@ -461,7 +461,7 @@ Each finding has:
 | `message` | What's wrong, as in the console and report |
 | `note` | Extra context (the report's Note column), or `null` |
 | `article`, `article_url` | Where the finding is (for a local draft: its file name, and `article_url` is `null`). The URL is percent-encoded, so e.g. `?`, `%`, `&` and umlauts appear as `%3F`, `%25`, `%26` and `%C3%A4` |
-| `params` | The infobox field(s) the finding is about |
+| `params` | The infobox field(s) the finding is about (empty for `infobox_braces_unbalanced`) |
 | `fingerprint` | The value `suppressions.json` uses to [suppress exactly this finding](#suppressing-false-positives) while its fields are unchanged |
 | `suppression` | `null`, or (in `suppressed_findings`) `reason` and `scope` (`finding`, `article` or `rule`) of the matching suppression |
 
@@ -550,7 +550,9 @@ page with unsaved changes.
 **What a suppression matches.** A suppressed finding stays suppressed as
 long as the infobox fields it is about keep their current values. If
 someone edits one of them (e.g. corrects the `sterbedatum`), the finding
-comes back, so you can check whether it's still a false positive. Each
+comes back, so you can check whether it's still a false positive. (An
+`infobox_braces_unbalanced` finding isn't about particular fields; it
+stays suppressed while the wikitext it quotes is unchanged.) Each
 entry is one of three kinds:
 
 | Entry contains | Suppresses |
@@ -669,6 +671,7 @@ flagged:
 | `career_end_before_birth_date` | very high | Career end before birth date |
 | `national_squad_before_birth` | very high | National squad year before birth |
 | `height_comma_format` / `weight_comma_format` | very high | Height/weight uses a comma instead of a plain number |
+| `infobox_braces_unbalanced` | very high | Unbalanced braces in the infobox |
 | `update_date_in_future` | high | Update date in the future |
 | `career_end_in_future` | high | Career end in the future |
 | `national_squad_in_future` | high | National squad start in the future |
@@ -718,6 +721,21 @@ template (`{{FN|...}}`, `{{#tag:ref|...}}`, ...) or a comment is ignored,
 while a decimal comma is reported with or without a footnote after it
 (`1,85<ref>...</ref>`). A comma in other visible text after the number
 (`185 <small>(2019, laut Verband)</small>`) still counts.
+
+`infobox_braces_unbalanced` reports an infobox whose `{{` and `}}` don't
+match up. The message says which of two cases it is and quotes the place:
+
+* The infobox, or a template inside it, is never closed. Wikipedia then
+  shows the raw wikitext instead of an infobox, so there is nothing else
+  to check and this is the article's only finding.
+* An extra `}}` ends the infobox too early. Parameters after it are lost
+  and appear as text in the article. The other rules check what is left,
+  so a lost parameter can cause further findings.
+
+If this rule is disabled or suppressed as a whole, a never-closed infobox
+doesn't count as clean: `--check` says it can't be checked and ends with
+exit code `2`, and `--scan` leaves the article out and names it in a
+warning.
 
 `parameter_unknown` and `parameter_wrong_case` report parameters the
 infobox silently ignores: a name it doesn't know (`medallien`, with a "Did
@@ -989,6 +1007,13 @@ documented there keeps working.
   only: dates in `<ref>`s, footnote templates and comments are ignored,
   so a citation's date never counts as the field's date, but a date
   that is only given in a footnote isn't read either.
+* `infobox_braces_unbalanced` only looks at the infobox: unbalanced braces
+  elsewhere in the article aren't reported. For an infobox that is never
+  closed it quotes the infobox's start, since the wikitext doesn't tell
+  where the missing `}}` belongs. `--scan` gets its articles from
+  Wikipedia's list of pages embedding the template, which an article with
+  a never-closed infobox usually drops out of, so that case mostly shows
+  up when checking a draft with `--check`.
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
@@ -1241,6 +1266,12 @@ a random sample) in December 2026. No article is reported: every
 parameter with a value has a known name in the right letter case. The
 rules are therefore a safety net, mainly for new drafts, and are covered
 by the tests only.
+
+**`infobox_braces_unbalanced` (issue #100):** validated against the same
+1,473 cached articles (the first ones the API lists, not a random sample)
+in December 2026. No article is reported, so this rule is a safety net,
+too, and is covered by the tests only. What Wikipedia shows in the two
+cases was checked by rendering examples with the live template.
 
 **`parameter_duplicated` (issue #102):** validated against the same 1,473
 cached articles (the first ones the API lists, not a random sample) in

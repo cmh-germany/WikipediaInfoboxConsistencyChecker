@@ -68,6 +68,10 @@ JSON_STDOUT = "-"
 # it can't be confused with any path the user actually typed.
 _JSON_DEFAULT: Any = object()
 
+# The one rule that can report an infobox too broken to be read. With it
+# switched off, such a page must not pass for a clean one.
+_BRACES_RULE_ID = "infobox_braces_unbalanced"
+
 # Path prefix of an article URL (https://de.wikipedia.org/wiki/Title).
 _WIKI_PATH_PREFIX = "/wiki/"
 # Hosts a --check URL may point to: German Wikipedia, desktop and mobile.
@@ -473,11 +477,20 @@ def run_check(
     infobox = parse.parse_infobox(wikitext)
     params = infobox.params
     if params is None:
-        print(
-            "No Infobox Leichtathlet embedding found in "
-            f"'{_sanitize_console_text(target)}'."
-        )
-        return EXIT_ERROR
+        if infobox.broken_excerpt is None:
+            print(
+                "No Infobox Leichtathlet embedding found in "
+                f"'{_sanitize_console_text(target)}'."
+            )
+            return EXIT_ERROR
+        if _BRACES_RULE_ID in skipped:
+            print(
+                f"The infobox in '{_sanitize_console_text(target)}' can't be "
+                "checked: its '{{' and '}}' don't match up. Enable the rule "
+                f"{_BRACES_RULE_ID} for details."
+            )
+            return EXIT_ERROR
+        params = {}
 
     # The existence lookups are the only costly part of a rule, so skip
     # them when the only rules needing them are disabled anyway.
@@ -609,18 +622,32 @@ def run_scan(
 
     print("Extracting infobox parameters ...")
     parsed = {}
+    unreadable: list[str] = []
     all_nation_codes = set()
     all_disciplines = set()
     for title, data in pages.items():
         infobox = parse.parse_infobox(data["wikitext"])
         params = infobox.params
         if params is None:
-            continue
+            if infobox.broken_excerpt is None:
+                continue
+            if _BRACES_RULE_ID in skipped:
+                unreadable.append(title)
+                continue
+            params = {}
         parsed[title] = (infobox, params, data["categories"])
         all_nation_codes.update(rules.nation_codes_to_check(params.get("nation", "")))
         discipline = rules.discipline_candidate(params.get("disziplin", ""))
         if discipline:
             all_disciplines.add(discipline)
+
+    if unreadable:
+        print(
+            f"Warning: {len(unreadable)} article(s) left out, since the braces of "
+            f"their infobox don't balance and the rule {_BRACES_RULE_ID} is "
+            f"switched off: {_sanitize_console_text(', '.join(unreadable))}",
+            file=sys.stderr,
+        )
 
     # Skip the existence lookups (the only costly part of a rule) when
     # the only rules needing them are disabled or suppressed anyway.

@@ -129,7 +129,7 @@ _BRACE_RUN_RE = re.compile(r"\{{2,}|\}{2,}")
 _CALL_NAME_RE = re.compile(r"(?<=\{\{)[^|{}]+")
 # A line starting with "|name =", or the same right after the call's end.
 _LOST_PARAM_RE = re.compile(r"(?:\A[^\n|]*|^[ \t]*)\|[^|=\n]*=", re.MULTILINE)
-_EXCERPT_LENGTH = 300
+_EXCERPT_LENGTH = 150
 
 
 def _mask_literals(wikitext: str) -> str:
@@ -176,11 +176,12 @@ def _without_calls(text: str, start: int, end: int, closed: dict[int, int]) -> s
     return "".join(parts)
 
 
-def _broken_infobox_excerpt(wikitext: str) -> str | None:
+def _find_broken_braces(wikitext: str) -> tuple[str | None, bool]:
     """An excerpt of at most _EXCERPT_LENGTH characters if the braces of
-    an Infobox Leichtathlet call don't balance, else None. Scans the text
-    itself, since mwparserfromhell gives no hint: it returns no template
-    at all for an unclosed call. The two cases:
+    an Infobox Leichtathlet call don't balance, else None, and whether
+    that call is never closed. Scans the text itself, since
+    mwparserfromhell gives no hint: it returns no template at all for an
+    unclosed call. The two cases:
 
     * the infobox, or a call nested in it, is never closed: the excerpt
       starts at the infobox;
@@ -195,14 +196,14 @@ def _broken_infobox_excerpt(wikitext: str) -> str | None:
             continue
         start = name.start() - 2
         if (end := closed.get(start)) is None:
-            return wikitext[start : start + _EXCERPT_LENGTH]
+            return wikitext[start : start + _EXCERPT_LENGTH], True
         if (stray := next((pos for pos in surplus if pos >= end), None)) is None:
             continue
         rest = _without_calls(text, end, stray, closed)
         if not rest.strip() or _LOST_PARAM_RE.search(rest.partition("{|")[0]):
             start = max(start, end - _EXCERPT_LENGTH // 2)
-            return wikitext[start : start + _EXCERPT_LENGTH]
-    return None
+            return wikitext[start : start + _EXCERPT_LENGTH], False
+    return None, False
 
 
 @dataclass(frozen=True)
@@ -217,27 +218,33 @@ class Infobox:
     # The first call's (name, value) pairs as written, including repeated
     # parameters and empty values.
     ordered_params: tuple[tuple[str, str], ...] = ()
-    # Set if the braces don't balance, see _broken_infobox_excerpt. There
-    # may be no calls and params then.
+    # Set if the braces don't balance, see _find_broken_braces.
     broken_excerpt: str | None = None
+    # Whether they don't because the infobox is never closed, rather than
+    # closed too early. MediaWiki then shows no infobox at all, so there
+    # are no calls and params, whatever mwparserfromhell makes of it.
+    unclosed: bool = False
 
 
 def parse_infobox(wikitext: str) -> Infobox:
     """Everything the rules need to know about a page's infobox. Without
     an infobox, all fields are empty."""
+    broken_excerpt, unclosed = _find_broken_braces(wikitext)
+    if unclosed:
+        return Infobox(broken_excerpt=broken_excerpt, unclosed=True)
     templates = find_infoboxes(wikitext)
     first = templates[0] if templates else None
     return Infobox(
         calls=tuple(str(template) for template in templates),
         params=extract_params(first) if first is not None else None,
         ordered_params=_ordered_params(first) if first is not None else (),
-        broken_excerpt=_broken_infobox_excerpt(wikitext),
+        broken_excerpt=broken_excerpt,
     )
 
 
 def parse_infobox_params(wikitext: str) -> dict[str, str] | None:
     """Only the parameters of parse_infobox: None if the template wasn't
-    found."""
+    found or is never closed."""
     return parse_infobox(wikitext).params
 
 

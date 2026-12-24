@@ -98,6 +98,7 @@ RULE_TITLES = {
     "weight_not_numeric": "Weight is not a plain number",
     "height_implausible": "Implausible height",
     "weight_implausible": "Implausible weight",
+    "infobox_braces_unbalanced": "Unbalanced braces in the infobox",
     "parameter_unknown": "Unknown parameter name",
     "parameter_wrong_case": "Parameter name in the wrong letter case",
     "parameter_duplicated": "Parameter set more than once",
@@ -855,6 +856,32 @@ def check_height_weight_plausibility(ctx: Context) -> list[Finding]:
     return findings
 
 
+def check_infobox_braces(ctx: Context) -> list[Finding]:
+    """Flags an infobox whose "{{" and "}}" don't balance. If it is never
+    closed, there are no parameters (see parse.Infobox.unclosed), so this
+    is the page's only finding. The finding names no parameters either:
+    its suppression depends on the excerpt in the message instead."""
+    if ctx.infobox is None or ctx.infobox.broken_excerpt is None:
+        return []
+    excerpt = " ".join(ctx.infobox.broken_excerpt.split())
+    if ctx.infobox.unclosed:
+        message = (
+            "The infobox is never closed: a '}}' is missing, either at its end "
+            f"or in a template inside it. It starts with: '{excerpt}'"
+        )
+        note = (
+            "Wikipedia doesn't show the infobox at all, only its wikitext. The "
+            "other rules can't check it until this is fixed."
+        )
+    else:
+        message = f"An extra '}}}}' ends the infobox too early, near: '{excerpt}'"
+        note = (
+            "Any parameters after it are lost and appear as text in the "
+            "article, which can cause further findings here."
+        )
+    return [Finding("infobox_braces_unbalanced", VERY_HIGH, message, note=note)]
+
+
 # The 24 parameters in the TemplateData of Vorlage:Infobox Leichtathlet
 # (December 2026), in its exact letter case, plus "ß": the template reads
 # that one too (a display switch for Swiss articles), but TemplateData
@@ -1569,6 +1596,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         for label in ("height", "weight")
         for kind in ("comma_format", "not_numeric", "implausible")
     ),
+    check_infobox_braces: frozenset({"infobox_braces_unbalanced"}),
     check_parameter_names: frozenset({"parameter_unknown", "parameter_wrong_case"}),
     check_duplicated_parameters: frozenset({"parameter_duplicated"}),
     check_nation_code: frozenset(

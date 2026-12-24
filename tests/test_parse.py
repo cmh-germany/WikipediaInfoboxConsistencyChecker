@@ -181,23 +181,25 @@ def test_parse_infobox_ignores_openings_in_comments_and_nowiki(hidden):
 def test_parse_infobox_unclosed_call_gives_excerpt_from_infobox_start(wikitext):
     infobox = parse.parse_infobox("Vorspann " + wikitext + _ARTICLE_TEXT)
     assert infobox.broken_excerpt is not None
+    assert infobox.unclosed
     start = wikitext.index("{{Infobox")
     assert (wikitext + _ARTICLE_TEXT)[start:].startswith(infobox.broken_excerpt)
 
 
-def test_parse_infobox_unclosed_call_is_not_found_by_the_parser():
-    infobox = parse.parse_infobox(
-        "{{Infobox Leichtathlet\n| nation = {{GER\n}}" + _ARTICLE_TEXT
+@pytest.mark.parametrize(
+    "wikitext",
+    [
+        "{{Infobox Leichtathlet\n| nation = {{GER\n}}",
+        # mwparserfromhell takes "{{GER}" as text and still finds the
+        # infobox, but MediaWiki closes the nested call with the infobox's
+        # "}}" and so doesn't show an infobox.
+        "{{Infobox Leichtathlet\n| nation = {{GER}\n| status = a\n}}",
+    ],
+)
+def test_parse_infobox_unclosed_call_has_no_params(wikitext):
+    assert parse.parse_infobox(wikitext) == parse.Infobox(
+        broken_excerpt=wikitext, unclosed=True
     )
-    assert (infobox.calls, infobox.params, infobox.ordered_params) == ((), None, ())
-
-
-def test_parse_infobox_half_closed_nested_call_is_broken():
-    # mwparserfromhell takes "{{GER}" as text and still finds the infobox,
-    # but MediaWiki closes the nested call with the infobox's "}}".
-    infobox = parse.parse_infobox("{{Infobox Leichtathlet|nation={{GER}|status=a}}")
-    assert infobox.params == {"nation": "{{GER}", "status": "a"}
-    assert infobox.broken_excerpt is not None
 
 
 @pytest.mark.parametrize(
@@ -219,6 +221,7 @@ def test_parse_infobox_surplus_braces_ending_it_early(after_early_end):
     infobox = parse.parse_infobox(call + after_early_end + _ARTICLE_TEXT)
     assert infobox.calls == (call,)
     assert infobox.broken_excerpt is not None
+    assert not infobox.unclosed
     assert infobox.broken_excerpt.startswith(call + after_early_end)
 
 
@@ -265,7 +268,7 @@ def test_parse_infobox_excerpt_is_bounded_and_shows_the_early_end():
     )
     assert unclosed.broken_excerpt is not None
     assert early.broken_excerpt is not None
-    assert len(unclosed.broken_excerpt) == len(early.broken_excerpt) == 300
+    assert len(unclosed.broken_excerpt) == len(early.broken_excerpt) == 150
     assert "{{GDR}}}}" in early.broken_excerpt
 
 
