@@ -572,6 +572,73 @@ def extract_medal_link_mismatches(value: str) -> list[MedalLinkMismatch]:
     return mismatches
 
 
+_EVENT_SWITCH_RE = re.compile(r"\s*#switch:\s*\{\{\{\s*Wo\s*[|}]", re.IGNORECASE)
+
+
+def parse_medal_aliases(template_source: str) -> dict[str, bool]:
+    """The competition names Vorlage:Medaillen Sommersport knows for its
+    "Wo=" argument, read from the template's own wikitext: {alias: whether
+    it is shown with a logo}. Empty if the source has no such list.
+
+    The template maps them in one #switch, where a name without "=" shares
+    the output of the next one that has it ("| Universiade
+    | Sommer-Universiade = ..."). "#default" isn't a name. Like in
+    MediaWiki, the first of two equal names wins."""
+    code = mwparserfromhell.parse(template_source)
+    switch = next(
+        (
+            template
+            for template in code.filter_templates()
+            if _EVENT_SWITCH_RE.match(str(template.name))
+        ),
+        None,
+    )
+    aliases: dict[str, bool] = {}
+    if switch is None:
+        return aliases
+    waiting: list[str] = []  # names whose shared output is still to come
+    for param in switch.params:
+        text = param.name if param.showkey else param.value
+        waiting.append(_COMMENT_RE.sub("", str(text)).strip())
+        if not param.showkey:
+            continue
+        has_logo = "[[datei:" in _COMMENT_RE.sub("", str(param.value)).lower()
+        for name in waiting:
+            if name and name != "#default":
+                aliases.setdefault(name, has_logo)
+        waiting.clear()
+    return aliases
+
+
+@dataclass(frozen=True)
+class LinkedMedalEvent:
+    """A "Wo=" value that consists of nothing but a wikilink."""
+
+    value: str  # as written, e.g. "[[Leichtathletik-WM|WM]]"
+    target: str  # linked page, e.g. "Leichtathletik-WM"
+
+
+def extract_linked_medal_events(value: str) -> list[LinkedMedalEvent]:
+    """The distinct "Wo=" values of the {{Medaillen Sommersport|...}} calls
+    in a 'medaillen' field that are exactly one wikilink. A link with
+    anything next to it (a logo added by hand, a note, a footnote) is left
+    out, since a plain name couldn't replace it without losing that."""
+    if not value:
+        return []
+    events: list[LinkedMedalEvent] = []
+    for tmpl in mwparserfromhell.parse(value).filter_templates(recursive=True):
+        if _normalize_template_name(tmpl.name) != "medaillen sommersport":
+            continue
+        if not tmpl.has("Wo"):
+            continue
+        written = _COMMENT_RE.sub("", str(tmpl.get("Wo").value)).strip()
+        match mwparserfromhell.parse(written).nodes:
+            case [mwparserfromhell.nodes.Wikilink() as link]:
+                target = " ".join(str(link.title).replace("_", " ").split())
+                events.append(LinkedMedalEvent(written, target))
+    return list(dict.fromkeys(events))
+
+
 def text_without_refs(value: Any) -> str:
     """A field value without <ref>...</ref> and <ref ... /> footnotes,
     footnote/citation templates ("{{#tag:ref|...}}", "{{FN|...}}", see
