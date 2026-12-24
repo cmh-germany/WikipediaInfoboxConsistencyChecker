@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 import unicodedata
+from collections.abc import Iterable
 from typing import Any
 
 import requests
@@ -43,6 +44,13 @@ CACHE_FILE = os.path.join(os.path.dirname(__file__), "cache.json")
 # Age at which cache.json is considered stale enough to warn about (see
 # cache_age_days()).
 CACHE_STALE_AGE_DAYS = 30
+
+# Images known to exist, as {file title: epoch time of the lookup}; see
+# files_exist_with_cache().
+IMAGE_CACHE_FILE = os.path.join(os.path.dirname(__file__), "image_cache.json")
+
+# How long an entry in image_cache.json is trusted.
+IMAGE_CACHE_MAX_AGE_DAYS = 30
 
 # Titles per API call when fetching wikitext/categories.
 BATCH_SIZE = 50
@@ -270,10 +278,11 @@ def fetch_pages_content_and_categories(session, titles):
     return result
 
 
-def templates_exist(session, template_titles):
-    """Checks, for a list of template titles (e.g. 'Vorlage:GER'), whether
-    the page exists. Returns {title: bool}. Mirrors the {{#ifexist:}}
-    check that the infobox itself performs for the 'nation' field.
+def _query_valid_pages(
+    session, titles: Iterable[str], extra_params: dict[str, str] | None = None
+) -> dict[str, dict[str, Any]]:
+    """Queries the given titles in batches and returns {title: page
+    entry of the API response}, for the existence lookups below.
 
     The result is keyed by the titles exactly as requested: like
     fetch_pages_content_and_categories, each one is NFC-normalized and
@@ -285,14 +294,15 @@ def templates_exist(session, template_titles):
     Titles the API marks 'invalid' (e.g. 'Vorlage:#if:x') carry no
     'missing' key either, so they're left out like any other unchecked
     title rather than counted as existing."""
-    unique_titles = sorted(set(template_titles))
-    exists = {}
+    unique_titles = sorted(set(titles))
+    found = {}
     for i in range(0, len(unique_titles), BATCH_SIZE):
         batch = unique_titles[i : i + BATCH_SIZE]
         nfc_titles = {title: unicodedata.normalize("NFC", title) for title in batch}
         params = {
             "action": "query",
             "titles": "|".join(nfc_titles[title] for title in batch),
+            **(extra_params or {}),
         }
         query = _api_query(session, params)
         pages = query.get("pages", {})
@@ -301,30 +311,92 @@ def templates_exist(session, template_titles):
             nfc_title = nfc_titles[title]
             page = pages.get(normalized.get(nfc_title, nfc_title))
             if page is not None and not page.get("invalid", False):
-                exists[title] = not page.get("missing", False)
+                found[title] = page
+    return found
+
+
+def templates_exist(session, template_titles):
+    """Checks, for a list of template titles (e.g. 'Vorlage:GER'), whether
+    the page exists. Returns {title: bool}, without invalid titles (see
+    _query_valid_pages). Mirrors the {{#ifexist:}} check that the infobox
+    itself performs for the 'nation' field."""
+    pages = _query_valid_pages(session, template_titles)
+    return {title: not page.get("missing", False) for title, page in pages.items()}
+
+
+def files_exist(session, file_titles: Iterable[str]) -> dict[str, bool]:
+    """Like templates_exist, but for files (e.g. 'Datei:Usain Bolt.jpg')
+    on German Wikipedia or Wikimedia Commons. Only the 'imageinfo' entry
+    tells whether there is a file: 'missing' merely says that German
+    Wikipedia has no description page of its own, which is the case for
+    practically every Commons file, too."""
+    pages = _query_valid_pages(
+        session, file_titles, {"prop": "imageinfo", "iiprop": "timestamp"}
+    )
+    return {title: bool(page.get("imageinfo")) for title, page in pages.items()}
+
+
+def files_exist_with_cache(
+    session,
+    file_titles: Iterable[str],
+    use_cache: bool = True,
+    overwrite_cache: bool = False,
+) -> dict[str, bool]:
+    """Like files_exist, but skips the lookup for files found within
+    the last IMAGE_CACHE_MAX_AGE_DAYS days. Missing files are never
+    cached, so an image uploaded or renamed in the meantime can't be
+    reported because of outdated data; at worst, a deletion is noticed
+    late. overwrite_cache=True starts over with an empty cache,
+    use_cache=False neither reads nor writes it."""
+    stored = _load_json_cache(IMAGE_CACHE_FILE) if use_cache else {}
+    now = time.time()
+    max_age = IMAGE_CACHE_MAX_AGE_DAYS * 86400
+    known: dict[str, float] = {}
+    if not overwrite_cache:
+        known = {
+            title: fetched_at
+            for title, fetched_at in stored.items()
+            if isinstance(fetched_at, int | float) and 0 <= now - fetched_at < max_age
+        }
+
+    titles = set(file_titles)
+    looked_up = files_exist(session, titles - known.keys())
+    exists = looked_up | dict.fromkeys(titles & known.keys(), True)
+    known |= {title: now for title, found in looked_up.items() if found}
+    if use_cache and known != stored:
+        _save_json_cache(IMAGE_CACHE_FILE, known)
     return exists
 
 
-def load_cache():
-    """Loads cache.json, if present. A cache file that isn't valid JSON --
+def _load_json_cache(path: str) -> dict[str, Any]:
+    """Loads a cache file, if present. One that isn't valid JSON --
     e.g. left over from a crash mid-write on an older version of this tool,
     or from two scans that ran concurrently against the same directory --
     is treated as absent rather than raised, so a corrupted cache can't
-    permanently block every future run; the next successful save_cache()
-    overwrites it with well-formed data."""
-    if not os.path.exists(CACHE_FILE):
+    permanently block every future run; the next successful
+    _save_json_cache() overwrites it with well-formed data."""
+    if not os.path.exists(path):
         return {}
     try:
-        with open(CACHE_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except (json.JSONDecodeError, OSError) as exc:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("not a JSON object")
+    # ValueError covers both invalid JSON and invalid UTF-8.
+    except (ValueError, OSError) as exc:
         print(
-            f"Warning: cache.json is corrupted ({exc}) -- ignoring it and "
-            "starting with an empty cache. It will be overwritten on the "
-            "next successful fetch.",
+            f"Warning: {os.path.basename(path)} is corrupted ({exc}) -- "
+            "ignoring it and starting with an empty cache. It will be "
+            "overwritten on the next successful fetch.",
             file=sys.stderr,
         )
         return {}
+    return data
+
+
+def load_cache():
+    """Loads cache.json, see _load_json_cache."""
+    return _load_json_cache(CACHE_FILE)
 
 
 def cache_age_days() -> float | None:
@@ -373,24 +445,29 @@ def cache_has_untracked_entries() -> bool:
     )
 
 
-def save_cache(cache):
-    """Writes cache.json atomically: the new content is written to a
+def _save_json_cache(path: str, cache: dict[str, Any]) -> None:
+    """Writes a cache file atomically: the new content is written to a
     temporary file in the same directory and then moved into place with
     os.replace(), which is atomic on both POSIX and Windows. This prevents
     two concurrently running scans from interleaving their writes into a
     single corrupted file -- each save fully succeeds or fully fails, and
     the last one to finish wins."""
-    cache_dir = os.path.dirname(CACHE_FILE) or "."
+    cache_dir = os.path.dirname(path) or "."
     fd, tmp_path = tempfile.mkstemp(
-        dir=cache_dir, prefix=os.path.basename(CACHE_FILE) + ".", suffix=".tmp"
+        dir=cache_dir, prefix=os.path.basename(path) + ".", suffix=".tmp"
     )
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(cache, f, ensure_ascii=False, indent=1)
-        os.replace(tmp_path, CACHE_FILE)
+        os.replace(tmp_path, path)
     except BaseException:
         os.remove(tmp_path)
         raise
+
+
+def save_cache(cache):
+    """Writes cache.json, see _save_json_cache."""
+    _save_json_cache(CACHE_FILE, cache)
 
 
 def fetch_all_with_cache(session, titles, use_cache=True, overwrite_cache=False):

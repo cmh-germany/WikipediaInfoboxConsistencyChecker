@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 cache.json
+image_cache.json
 /suppressions.json
 /report.html
 .venv/
