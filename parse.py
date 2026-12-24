@@ -920,6 +920,48 @@ def visible_text(value):
 # At the start of the value, but trailing text ("2020-05-12 (Halle)") is
 # allowed, so an impossible month or day there is still recognized as one
 # instead of the value falling through to its leading year.
+# Characters no file title can contain; "|" would also split the API's
+# list of titles.
+_INVALID_IN_FILE_NAME_RE = re.compile(r"[\[\]{}|<>#\n]")
+# A bare value must look like a file name: with an extension and without
+# ":" and "/", which only occur in web addresses and page titles there.
+_BARE_FILE_NAME_RE = re.compile(r"[^:/]+\.[A-Za-z]{3,4}")
+
+
+def _file_title(text: str, *, bare: bool = False) -> str | None:
+    """'Datei:<name>' for the title of a file in any of its namespace
+    spellings ("File:Foo.jpg"), or, if `bare`, also for a file name
+    without a namespace. None for anything else."""
+    text = html.unescape(text).strip()
+    if text.lower().startswith(_FILE_LINK_PREFIXES):
+        name = text.partition(":")[2].strip()
+    elif bare and "''" not in text and _BARE_FILE_NAME_RE.fullmatch(text):
+        name = text
+    else:
+        return None
+    if not name or _INVALID_IN_FILE_NAME_RE.search(name):
+        return None
+    return f"Datei:{name}"
+
+
+def image_file_titles(value: str) -> list[str]:
+    """The titles ("Datei:Foo.jpg") of the images an infobox image field
+    shows, without duplicates: either the field's only content, with or
+    without a namespace ("Foo.jpg", "File:Foo.jpg"), or every image link in
+    it ("[[Datei:Foo.jpg|240px]]", also several or with text around them).
+    Any other content, such as a template or free text, is ignored, and so
+    is an image link inside another tag or template."""
+    value = _COMMENT_RE.sub("", value)
+    if (title := _file_title(value, bare=True)) is not None:
+        return [title]
+    titles = [
+        _file_title(str(node.title))
+        for node in mwparserfromhell.parse(value).nodes
+        if isinstance(node, mwparserfromhell.nodes.Wikilink)
+    ]
+    return list(dict.fromkeys(title for title in titles if title is not None))
+
+
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?![\d-])")
 _GERMAN_DATE_RE = re.compile(r"(\d{1,2})\.\s*([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4})")
 # Month and year without a day ("Juni 2021"), optionally narrowed down
