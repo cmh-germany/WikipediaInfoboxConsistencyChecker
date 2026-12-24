@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -707,12 +708,17 @@ def test_scan_without_output_still_defaults_to_report_html(monkeypatch):
 # ---------------------------------------------------------------------
 
 
+def _stub_everything_exists(monkeypatch) -> None:
+    """Answers the existence lookups a real article triggers (its nation
+    template, its image) without the network."""
+    for lookup in ("templates_exist", "files_exist"):
+        monkeypatch.setattr(
+            main.fetch, lookup, lambda session, titles: dict.fromkeys(titles, True)
+        )
+
+
 def test_run_check_local_wikitext_file(monkeypatch, capsys):
-    # Real fixture, but nation='{{JAM}}' would otherwise trigger a real
-    # network call to check "Vorlage:JAM" -- mock it out.
-    monkeypatch.setattr(
-        main.fetch, "templates_exist", lambda session, titles: {t: True for t in titles}
-    )
+    _stub_everything_exists(monkeypatch)
     path = os.path.join(FIXTURES_DIR, "usain_bolt.wikitext")
 
     result = main.run_check(path)
@@ -724,9 +730,7 @@ def test_run_check_local_wikitext_file(monkeypatch, capsys):
 
 
 def test_run_check_prints_current_action_message(monkeypatch, capsys):
-    monkeypatch.setattr(
-        main.fetch, "templates_exist", lambda session, titles: {t: True for t in titles}
-    )
+    _stub_everything_exists(monkeypatch)
     path = os.path.join(FIXTURES_DIR, "usain_bolt.wikitext")
 
     main.run_check(path)
@@ -804,9 +808,7 @@ def test_run_check_finds_article_under_normalized_title(monkeypatch, capsys, tar
     monkeypatch.setattr(
         main.fetch, "_api_query", _fake_api_query_normalizing_usain_bolt
     )
-    monkeypatch.setattr(
-        main.fetch, "templates_exist", lambda session, titles: {t: True for t in titles}
-    )
+    _stub_everything_exists(monkeypatch)
 
     result = main.run_check(target)
 
@@ -1668,6 +1670,125 @@ def test_run_scan_skips_lookups_for_disabled_rules(monkeypatch, capsys, tmp_path
     out = capsys.readouterr().out
     assert "distinct nation codes" not in out
     assert "distinct bare discipline links" in out
+
+
+_IMAGE_PAGES = {
+    "Heike Muster": "{{Infobox Leichtathlet|bild=[[Datei:Fehlt.jpg|240px]]}}",
+    "Rick Mitchell": "{{Infobox Leichtathlet|bild=Rick Mitchell.jpg}}",
+    "Ohne Bild": "{{Infobox Leichtathlet|bild=}}",
+}
+
+
+def _stub_image_scan(monkeypatch) -> list[list[str]]:
+    """Stubs a scan of _IMAGE_PAGES where only 'Datei:Fehlt.jpg' doesn't
+    exist. Returns the list of file lookups made, each as sorted titles."""
+    _stub_scan_with_high_and_low_findings(monkeypatch)
+    monkeypatch.setattr(
+        main.fetch,
+        "fetch_all_with_cache",
+        lambda session, titles, use_cache=True, overwrite_cache=False: {
+            title: {"wikitext": wikitext, "categories": []}
+            for title, wikitext in _IMAGE_PAGES.items()
+        },
+    )
+    lookups: list[list[str]] = []
+
+    def files_exist(session, titles):
+        lookups.append(sorted(titles))
+        return {title: title != "Datei:Fehlt.jpg" for title in titles}
+
+    monkeypatch.setattr(main.fetch, "files_exist", files_exist)
+    return lookups
+
+
+def test_run_scan_reports_missing_image(monkeypatch, capsys, tmp_path):
+    lookups = _stub_image_scan(monkeypatch)
+    report_path = tmp_path / "report.html"
+
+    assert main.run_scan(output=str(report_path)) == main.EXIT_FINDINGS
+
+    assert lookups == [["Datei:Fehlt.jpg", "Datei:Rick Mitchell.jpg"]]
+    out = capsys.readouterr().out
+    assert "Checking 2 distinct image files (from cache where possible) ..." in out
+    assert "1 of 3 articles have findings" in out
+    report_html = report_path.read_text(encoding="utf-8")
+    assert 'data-rule="image_missing" data-article="Heike Muster"' in report_html
+
+
+@pytest.mark.parametrize(
+    ("cache_args", "second_lookup"),
+    [
+        ({}, ["Datei:Fehlt.jpg"]),
+        ({"use_cache": False}, ["Datei:Fehlt.jpg", "Datei:Rick Mitchell.jpg"]),
+        ({"overwrite_cache": True}, ["Datei:Fehlt.jpg", "Datei:Rick Mitchell.jpg"]),
+    ],
+)
+def test_run_scan_passes_cache_flags_to_image_lookup(
+    monkeypatch, tmp_path, cache_args, second_lookup
+):
+    lookups = _stub_image_scan(monkeypatch)
+    output = str(tmp_path / "report.html")
+
+    main.run_scan(output=output)
+    main.run_scan(output=output, **cache_args)
+
+    assert lookups[1:] == [second_lookup]
+
+
+@pytest.mark.parametrize("skipped_by", ["--disable-rule", "suppressions.json"])
+def test_run_scan_skips_image_lookup_without_its_rule(
+    monkeypatch, capsys, tmp_path, skipped_by
+):
+    lookups = _stub_image_scan(monkeypatch)
+    disabled = frozenset({"image_missing"})
+    if skipped_by == "suppressions.json":
+        _write_suppressions({"rule_id": "image_missing"})
+        disabled = frozenset()
+
+    exit_code = main.run_scan(
+        output=str(tmp_path / "report.html"),
+        finding_filter=main.rules.FindingFilter(disabled_rules=disabled),
+    )
+
+    assert exit_code == main.EXIT_OK
+    assert lookups == []
+    assert "distinct image files" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("article", "disabled", "expected_lookups", "expected_exit_code"),
+    [
+        ("Heike Muster", set(), [["Datei:Fehlt.jpg"]], main.EXIT_FINDINGS),
+        ("Rick Mitchell", set(), [["Datei:Rick Mitchell.jpg"]], main.EXIT_OK),
+        ("Ohne Bild", set(), [], main.EXIT_OK),
+        ("Heike Muster", {"image_missing"}, [], main.EXIT_OK),
+    ],
+)
+def test_run_check_looks_up_image_without_cache(
+    monkeypatch,
+    capsys,
+    tmp_path,
+    image_cache_file,
+    article,
+    disabled,
+    expected_lookups,
+    expected_exit_code,
+):
+    lookups = _stub_image_scan(monkeypatch)
+    # Claims that the missing image exists.
+    cached = json.dumps({"Datei:Fehlt.jpg": time.time()})
+    image_cache_file.write_text(cached, encoding="utf-8")
+    draft = tmp_path / "draft.wikitext"
+    draft.write_text(_IMAGE_PAGES[article], encoding="utf-8")
+    finding_filter = main.rules.FindingFilter(disabled_rules=frozenset(disabled))
+
+    exit_code = main.run_check(str(draft), finding_filter=finding_filter)
+
+    assert exit_code == expected_exit_code
+    assert lookups == expected_lookups
+    findings_expected = expected_exit_code == main.EXIT_FINDINGS
+    assert ("image_missing: " in capsys.readouterr().out) == findings_expected
+    assert image_cache_file.read_text(encoding="utf-8") == cached
 
 
 _EXISTING_TEMPLATES = {"Vorlage:GER", "Weitsprung"}

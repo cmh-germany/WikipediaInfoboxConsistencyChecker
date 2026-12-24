@@ -22,6 +22,7 @@ from parse import (
     extract_medal_link_mismatches,
     extract_medal_years,
     extract_template_names,
+    image_file_titles,
     is_impossible_date,
     is_plain_note,
     latest_career_end_range,
@@ -115,6 +116,7 @@ RULE_TITLES = {
     "medal_before_birth": "Medal year before birth",
     "medal_implausibly_young": "Implausibly young age at first medal",
     "career_end_before_medal": "Career end before the most recent medal year",
+    "image_missing": "Image file that doesn't exist",
     "caption_without_image": "Image caption given without an image",
     "update_outdated": "Outdated update despite active status",
 }
@@ -228,6 +230,7 @@ class Context:
     today: date | None = None
     nation_exists: dict | None = None  # {"Vorlage:GER": True, ...}, optional
     discipline_exists: dict | None = None  # {"100-Meter-Lauf": True, ...}, optional
+    image_exists: dict | None = None  # {"Datei:Foo.jpg": True, ...}, optional
     infobox: Infobox | None = None  # raw details that params loses, optional
 
     def get(self, key):
@@ -1522,6 +1525,29 @@ def check_career_end_before_medal(ctx: Context) -> list[Finding]:
 # ---------------------------------------------------------------------
 
 
+def check_image_missing(ctx: Context) -> list[Finding]:
+    """Flags an image (bild) whose file exists neither on German Wikipedia
+    nor on Wikimedia Commons, e.g. after a deletion or due to a typo."""
+    if ctx.image_exists is None:
+        return []
+    return [
+        Finding(
+            "image_missing",
+            HIGH,
+            f"The image file '{title}' (bild) does not exist on German "
+            "Wikipedia or Wikimedia Commons.",
+            params=["bild"],
+            note=(
+                "The infobox shows a red link or the plain file name instead "
+                "of an image. The file name may be misspelled, or the file "
+                "was renamed or deleted."
+            ),
+        )
+        for title in image_file_titles(ctx.get("bild"))
+        if ctx.image_exists.get(title) is False
+    ]
+
+
 def check_caption_without_image(ctx: Context) -> list[Finding]:
     """Flags a caption (bildbeschreibung) given without an image (bild):
     the template only renders the caption together with an image, so
@@ -1613,6 +1639,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         {"medal_before_birth", "medal_implausibly_young"}
     ),
     check_career_end_before_medal: frozenset({"career_end_before_medal"}),
+    check_image_missing: frozenset({"image_missing"}),
     check_caption_without_image: frozenset({"caption_without_image"}),
     check_outdated_update_while_active: frozenset({"update_outdated"}),
 }
@@ -1626,6 +1653,7 @@ def run_all_checks(
     today=None,
     nation_exists=None,
     discipline_exists=None,
+    image_exists=None,
     skip_rules: frozenset[str] = frozenset(),
 ):
     """Shorthand for run_checks that builds the Context itself, for
@@ -1636,6 +1664,7 @@ def run_all_checks(
         today=today,
         nation_exists=nation_exists,
         discipline_exists=discipline_exists,
+        image_exists=image_exists,
     )
     return run_checks(ctx, skip_rules)
 
