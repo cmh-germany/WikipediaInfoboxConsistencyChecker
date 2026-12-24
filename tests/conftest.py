@@ -10,6 +10,7 @@ import os
 
 import pytest
 
+import fetch
 import parse
 import throttle
 
@@ -23,6 +24,15 @@ def isolated_throttle_lock_file(tmp_path, monkeypatch):
     shared with actual runs of the tool."""
     path = tmp_path / "api.lock"
     monkeypatch.setattr(throttle, "LOCK_FILE", path)
+    return path
+
+
+@pytest.fixture(autouse=True)
+def image_cache_file(tmp_path, monkeypatch):
+    """Points fetch.IMAGE_CACHE_FILE at a throwaway path for every test,
+    so the suite never reads or writes the real image_cache.json."""
+    path = tmp_path / "image_cache.json"
+    monkeypatch.setattr(fetch, "IMAGE_CACHE_FILE", str(path))
     return path
 
 

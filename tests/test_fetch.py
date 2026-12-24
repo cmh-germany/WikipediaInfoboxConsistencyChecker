@@ -328,6 +328,165 @@ def test_templates_exist_nfc_normalizes_titles(monkeypatch):
 
 
 # ---------------------------------------------------------------------
+# files_exist / files_exist_with_cache
+# ---------------------------------------------------------------------
+
+
+# Shapes of real API answers (December 2026).
+_COMMONS_FILE = {
+    "missing": True,
+    "known": True,
+    "imagerepository": "shared",
+    "imageinfo": [{"timestamp": "2010-03-14T17:20:20Z"}],
+}
+_MISSING_FILE = {"missing": True, "imagerepository": ""}
+
+
+def test_files_exist_decides_by_imageinfo(monkeypatch):
+    requests_sent = []
+
+    def fake_api_query(session, params, stop_when=None):
+        requests_sent.append(params)
+        pages: dict[str, dict[str, object]] = {
+            "Datei:Example.jpg": _COMMONS_FILE,
+            "Datei:Lokal.jpg": {
+                "imagerepository": "local",
+                "imageinfo": [{"timestamp": "2010-03-14T17:20:20Z"}],
+            },
+            # A description page whose file is gone.
+            "Datei:Nur Seite.jpg": {"imagerepository": ""},
+            "Datei:Fehlt.jpg": _MISSING_FILE,
+            "Datei:Foo%20bar.jpg": {"invalid": True, "invalidreason": "..."},
+        }
+        return {
+            "normalized": [{"from": "Datei:fehlt.jpg", "to": "Datei:Fehlt.jpg"}],
+            "pages": pages,
+        }
+
+    monkeypatch.setattr(fetch, "_api_query", fake_api_query)
+
+    result = fetch.files_exist(
+        object(),
+        [
+            "Datei:Example.jpg",
+            "Datei:Lokal.jpg",
+            "Datei:Nur Seite.jpg",
+            "Datei:fehlt.jpg",
+            "Datei:Foo%20bar.jpg",
+        ],
+    )
+
+    assert result == {
+        "Datei:Example.jpg": True,
+        "Datei:Lokal.jpg": True,
+        "Datei:Nur Seite.jpg": False,
+        "Datei:fehlt.jpg": False,
+    }
+    [params] = requests_sent
+    assert params["prop"] == "imageinfo"
+
+
+_NOW = 1_800_000_000.0
+_DAY = 86400
+
+
+@pytest.fixture
+def file_lookups(monkeypatch) -> list[list[str]]:
+    """Freezes the clock at _NOW and answers files_exist without the
+    network: every file exists unless its name contains "fehlt". Returns
+    the list of lookups made, each as its sorted titles."""
+    lookups: list[list[str]] = []
+
+    def fake_files_exist(session, titles):
+        lookups.append(sorted(titles))
+        return {title: "fehlt" not in title for title in titles}
+
+    monkeypatch.setattr(fetch, "files_exist", fake_files_exist)
+    monkeypatch.setattr(fetch.time, "time", lambda: _NOW)
+    return lookups
+
+
+def test_image_cache_stores_only_existing_files(file_lookups, image_cache_file):
+    titles = ["Datei:da.jpg", "Datei:fehlt.jpg"]
+    expected = {"Datei:da.jpg": True, "Datei:fehlt.jpg": False}
+
+    assert fetch.files_exist_with_cache(object(), titles) == expected
+    assert json.loads(image_cache_file.read_text("utf-8")) == {"Datei:da.jpg": _NOW}
+    # The missing file is looked up again, the existing one isn't.
+    assert fetch.files_exist_with_cache(object(), titles) == expected
+    assert file_lookups == [titles, ["Datei:fehlt.jpg"]]
+
+
+def test_image_cache_entries_expire_one_by_one_after_30_days(
+    file_lookups, image_cache_file
+):
+    fresh = _NOW - 30 * _DAY + 1
+    cache = {
+        "Datei:frisch.jpg": fresh,
+        "Datei:alt.jpg": _NOW - 30 * _DAY,
+        "Datei:alt und unbenutzt.jpg": _NOW - 31 * _DAY,
+    }
+    image_cache_file.write_text(json.dumps(cache), "utf-8")
+
+    result = fetch.files_exist_with_cache(
+        object(), ["Datei:frisch.jpg", "Datei:alt.jpg"]
+    )
+
+    assert result == {"Datei:frisch.jpg": True, "Datei:alt.jpg": True}
+    assert file_lookups == [["Datei:alt.jpg"]]
+    # A reused entry keeps its age; expired ones are renewed or dropped.
+    assert json.loads(image_cache_file.read_text("utf-8")) == {
+        "Datei:frisch.jpg": fresh,
+        "Datei:alt.jpg": _NOW,
+    }
+
+
+def test_image_cache_overwrite_clears_it(file_lookups, image_cache_file):
+    cache = {"Datei:da.jpg": _NOW - 1, "Datei:andere.jpg": _NOW - 1}
+    image_cache_file.write_text(json.dumps(cache), "utf-8")
+
+    fetch.files_exist_with_cache(object(), ["Datei:da.jpg"], overwrite_cache=True)
+
+    assert file_lookups == [["Datei:da.jpg"]]
+    assert json.loads(image_cache_file.read_text("utf-8")) == {"Datei:da.jpg": _NOW}
+
+
+def test_image_cache_is_neither_read_nor_written_with_no_cache(
+    file_lookups, image_cache_file
+):
+    content = json.dumps({"Datei:da.jpg": _NOW - 1})
+    image_cache_file.write_text(content, "utf-8")
+
+    fetch.files_exist_with_cache(
+        object(), ["Datei:da.jpg", "Datei:neu.jpg"], use_cache=False
+    )
+
+    assert file_lookups == [["Datei:da.jpg", "Datei:neu.jpg"]]
+    assert image_cache_file.read_text("utf-8") == content
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(b'{"Datei:da.jpg": 1', id="truncated"),
+        pytest.param(b'["Datei:da.jpg"]', id="not an object"),
+        pytest.param(b'{"Datei:da\xff.jpg": 1}', id="invalid UTF-8"),
+    ],
+)
+def test_corrupted_image_cache_is_replaced(
+    file_lookups, image_cache_file, capsys, content
+):
+    image_cache_file.write_bytes(content)
+
+    assert fetch.files_exist_with_cache(object(), ["Datei:da.jpg"]) == {
+        "Datei:da.jpg": True
+    }
+
+    assert "image_cache.json is corrupted" in capsys.readouterr().err
+    assert json.loads(image_cache_file.read_text("utf-8")) == {"Datei:da.jpg": _NOW}
+
+
+# ---------------------------------------------------------------------
 # cache_age_days (issue #20)
 # ---------------------------------------------------------------------
 
