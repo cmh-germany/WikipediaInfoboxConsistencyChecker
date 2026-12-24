@@ -328,6 +328,38 @@ def test_templates_exist_nfc_normalizes_titles(monkeypatch):
 
 
 # ---------------------------------------------------------------------
+# fetch_page_source
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        (
+            {"revisions": [{"slots": {"main": {"content": "{{medaillen}}"}}}]},
+            "{{medaillen}}",
+        ),
+        ({"missing": True}, None),
+    ],
+)
+def test_fetch_page_source(monkeypatch, capsys, page, expected):
+    requested = []
+
+    def fake_get_with_retry(session, params):
+        requested.append((params["titles"], params["prop"], params["rvprop"]))
+        title = params["titles"]
+        return {"query": {"pages": [{"title": title, **page}]}}
+
+    monkeypatch.setattr(fetch, "_get_with_retry", fake_get_with_retry)
+
+    result = fetch.fetch_page_source(requests.Session(), fetch.MEDAL_TEMPLATE_NAME)
+
+    assert result == expected
+    assert requested == [("Vorlage:Medaillen Sommersport", "revisions", "content")]
+    assert capsys.readouterr().out == ""
+
+
+# ---------------------------------------------------------------------
 # cache_age_days (issue #20)
 # ---------------------------------------------------------------------
 

@@ -1,5 +1,6 @@
 """Shared fixtures: real Infobox Leichtathlet wikitext pulled from live
-German Wikipedia articles (see tests/fixtures/), captured 2026-08-01.
+German Wikipedia articles (see tests/fixtures/), captured 2026-08-01,
+plus an excerpt of a template's source, which names its own revision.
 Used across test_parse.py and test_rules.py so parsing and rule
 behavior are both exercised against real-world formatting quirks
 (messy trailing markup, bare vs. templated nation codes, multiple
@@ -59,6 +60,11 @@ def mihambo_wikitext():
 @pytest.fixture
 def drechsler_wikitext():
     return load_fixture("heike_drechsler.wikitext")
+
+
+@pytest.fixture
+def medal_template_source():
+    return load_fixture("medaillen_sommersport.wikitext")
 
 
 @pytest.fixture
