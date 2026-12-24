@@ -201,6 +201,8 @@ def _check_output_path(path):
     permission on Windows, and the target could still change between
     this check and the actual write -- so the write itself (in
     run_scan) is still wrapped in a try/except as the final guard."""
+    if not path.strip():
+        return "the path must not be empty -- give a file name, e.g. report.html"
     if os.path.isdir(path):
         return f"'{path}' is a directory, not a file path"
     directory = os.path.dirname(os.path.abspath(path)) or "."
