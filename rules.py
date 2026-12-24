@@ -232,9 +232,10 @@ class Context:
     today: date | None = None
     nation_exists: dict | None = None  # {"Vorlage:GER": True, ...}, optional
     discipline_exists: dict | None = None  # {"100-Meter-Lauf": True, ...}, optional
-    # {"Leichtathletik-EM": True, ...}: the names Vorlage:Medaillen
-    # Sommersport knows and whether they show a logo, optional
-    medal_aliases: dict[str, bool] | None = None
+    # {"Leichtathletik-EM": "Europameisterschaften", ...}: the names
+    # Vorlage:Medaillen Sommersport knows and the text shown next to their
+    # logo (None: no logo), optional
+    medal_aliases: dict[str, str | None] | None = None
     image_exists: dict | None = None  # {"Datei:Foo.jpg": True, ...}, optional
     infobox: Infobox | None = None  # raw details that params loses, optional
 
@@ -1429,7 +1430,9 @@ def check_medal_event_link_without_logo(ctx: Context) -> list[Finding]:
     """Flags a "Wo=" value that links a competition the template knows by
     its plain name and would show with a logo: written as a link, the value
     isn't recognized, so the logo is missing. Only if the link's target is
-    such a name, so there is always a clear fix. Some names are known in a
+    such a name and the text shown stays the same, so there is always a safe
+    fix: "[[Olympische Spiele|Olympische Zwischenspiele]]" is left alone,
+    as the plain name would lose the distinction. Some names are known in a
     linked form too ("[[Olympische Spiele]]"), which is fine as it is. Low,
     since only the display suffers. One finding per article, like
     medal_year_implausible."""
@@ -1439,7 +1442,7 @@ def check_medal_event_link_without_logo(ctx: Context) -> list[Finding]:
     events = [
         event
         for event in extract_linked_medal_events(ctx.get("medaillen"))
-        if aliases.get(event.target) and event.value not in aliases
+        if aliases.get(event.target) == event.shown and event.value not in aliases
     ]
     if not events:
         return []
@@ -1457,8 +1460,8 @@ def check_medal_event_link_without_logo(ctx: Context) -> list[Finding]:
             f"{subject}. Use the plain name instead: {fixes}.",
             params=["medaillen"],
             note=(
-                "The template then adds the logo and the link itself. The text "
-                "shown may change, so check that it still fits."
+                "The template then adds the logo and the link itself; the text "
+                "shown stays the same."
             ),
         )
     ]

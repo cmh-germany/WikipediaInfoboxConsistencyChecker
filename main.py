@@ -416,7 +416,7 @@ def _print_suppressed(
 
 def _load_medal_aliases(
     session: requests.Session, medal_fields: Iterable[str], skipped: frozenset[str]
-) -> dict[str, bool] | None:
+) -> dict[str, str | None] | None:
     """The competition names Vorlage:Medaillen Sommersport knows, for the
     rule medal_event_link_without_logo; None if the rule can't or needn't
     run. Costs one request, made only if one of the 'medaillen' values

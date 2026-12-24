@@ -575,10 +575,16 @@ def extract_medal_link_mismatches(value: str) -> list[MedalLinkMismatch]:
 _EVENT_SWITCH_RE = re.compile(r"\s*#switch:\s*\{\{\{\s*Wo\s*[|}]", re.IGNORECASE)
 
 
-def parse_medal_aliases(template_source: str) -> dict[str, bool]:
+def _shown_text(code: Any) -> str:
+    """_plain_text on one line, for comparing or quoting it."""
+    return " ".join(_plain_text(code).split())
+
+
+def parse_medal_aliases(template_source: str) -> dict[str, str | None]:
     """The competition names Vorlage:Medaillen Sommersport knows for its
-    "Wo=" argument, read from the template's own wikitext: {alias: whether
-    it is shown with a logo}. Empty if the source has no such list.
+    "Wo=" argument, read from the template's own wikitext: {alias: the text
+    shown next to its logo, or None if it has no logo}. Empty if the source
+    has no such list.
 
     The template maps them in one #switch, where a name without "=" shares
     the output of the next one that has it ("| Universiade
@@ -593,7 +599,7 @@ def parse_medal_aliases(template_source: str) -> dict[str, bool]:
         ),
         None,
     )
-    aliases: dict[str, bool] = {}
+    aliases: dict[str, str | None] = {}
     if switch is None:
         return aliases
     waiting: list[str] = []  # names whose shared output is still to come
@@ -603,9 +609,10 @@ def parse_medal_aliases(template_source: str) -> dict[str, bool]:
         if not param.showkey:
             continue
         has_logo = "[[datei:" in _COMMENT_RE.sub("", str(param.value)).lower()
+        shown = _shown_text(param.value) if has_logo else None
         for name in waiting:
             if name and name != "#default":
-                aliases.setdefault(name, has_logo)
+                aliases.setdefault(name, shown)
         waiting.clear()
     return aliases
 
@@ -616,6 +623,7 @@ class LinkedMedalEvent:
 
     value: str  # as written, e.g. "[[Leichtathletik-WM|WM]]"
     target: str  # linked page, e.g. "Leichtathletik-WM"
+    shown: str  # what a reader sees, e.g. "WM"
 
 
 def extract_linked_medal_events(value: str) -> list[LinkedMedalEvent]:
@@ -632,10 +640,11 @@ def extract_linked_medal_events(value: str) -> list[LinkedMedalEvent]:
         if not tmpl.has("Wo"):
             continue
         written = _COMMENT_RE.sub("", str(tmpl.get("Wo").value)).strip()
-        match mwparserfromhell.parse(written).nodes:
+        code = mwparserfromhell.parse(written)
+        match code.nodes:
             case [mwparserfromhell.nodes.Wikilink() as link]:
                 target = " ".join(str(link.title).replace("_", " ").split())
-                events.append(LinkedMedalEvent(written, target))
+                events.append(LinkedMedalEvent(written, target, _shown_text(code)))
     return list(dict.fromkeys(events))
 
 

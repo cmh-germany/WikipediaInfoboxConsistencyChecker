@@ -766,11 +766,11 @@ name is written as a link, although `Vorlage:Medaillen Sommersport` would
 show it with a logo under its plain name:
 `Wo=[[Leichtathletik-Afrikameisterschaften|Afrikameisterschaften]]` shows
 no logo, `Wo=Leichtathletik-Afrikameisterschaften` does (and still links
-the article). The message names each such value of the article and the
-plain name to use instead. The names the template knows are read from its
-source on Wikipedia, with one request per run, and only if an article has
-a linked name. If that fails, a warning is printed and only this rule is
-skipped.
+the article). It is only reported if the text shown stays the same. The
+message names each such value of the article and the plain name to use
+instead. The names the template knows are read from its source on
+Wikipedia, with one request per run, and only if an article has a linked
+name. If that fails, a warning is printed and only this rule is skipped.
 
 The `..._in_future` rules only report a date that lies entirely after
 today, so the current year or month is never in the future. For `update`,
@@ -1134,17 +1134,15 @@ documented there keeps working.
   still counts for them. Only the `medaillen` field is checked.
 * `medal_event_link_without_logo` only reports a `Wo=` value that is
   exactly one link to a page whose title is a name with a logo in
-  `Vorlage:Medaillen Sommersport`. Not reported, since there is no clear
-  fix: a link to any other page (also if only the letter case differs, as
-  the names are case-sensitive), a name the template shows without a logo
-  either way, a value without a link, and a link with anything next to it,
-  such as a logo added by hand or `{{MedaillenLand|...}}`. A few linked
-  forms, such as `[[Olympische Spiele]]`, are known to the template and
-  fine. With the plain name, the template decides on the text shown, which
-  may differ from the link's label: `[[Commonwealth Games|British Empire
-  and Commonwealth Games]]` becomes "Commonwealth Games". If the old text
-  matters, look for a name of its own in the template, or suppress the
-  finding.
+  `Vorlage:Medaillen Sommersport`, and only if the plain name shows the
+  same text as the link. Not reported, since there is no safe fix: a link
+  whose text would change (`[[Olympische Spiele|Olympische
+  Zwischenspiele]]` would become "Olympische Spiele"), a link to any other
+  page (also if only the letter case differs, as the names are
+  case-sensitive), a name the template shows without a logo either way, a
+  value without a link, and a link with anything next to it, such as a logo
+  added by hand or `{{MedaillenLand|...}}`. A few linked forms, such as
+  `[[Olympische Spiele]]`, are known to the template and fine.
 * `career_end_before_medal` compares `karriereende` with the most recent
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
@@ -1326,11 +1324,13 @@ well, covered by the tests only.
 **`medal_event_link_without_logo` (issue #31):** validated against the same
 1,473 cached articles (the first ones the API lists, not a random sample)
 in December 2026, with the live source of `Vorlage:Medaillen Sommersport`
-(556 names, 390 of them with a logo). 154 values in 98 articles are
+(556 names, 390 of them with a logo). 126 values in 85 articles are
 reported, most often links to the European (34) and World Championships
-(32). For 126 of them, the plain name shows the same text as the link did;
-for the other 28 it changes, mostly to the current name of a competition
-(`Junioreneuropameisterschaften` becomes "U20-Europameisterschaften").
+(32). Another 28 values link a name with a logo, too, but aren't reported,
+since the text shown would change: mostly to the current name of a
+competition (`Junioreneuropameisterschaften` to
+"U20-Europameisterschaften"), sometimes to a wrong one
+(`DDR-Meisterschaften` to "Deutsche Meisterschaften").
 
 **`image_missing` (issue #38):** validated against the same 1,473 cached
 articles (the first ones the API lists, not a random sample) in December
