@@ -246,7 +246,9 @@ refresh outdated entries instead of skipping the cache outright, use
 `--overwrite-cache`: it still fetches every scanned article fresh from
 Wikipedia, like `--no-cache`, but — unlike `--no-cache` — writes the
 fresh results back into `cache.json` so later runs benefit from them
-too. Each cached article stores its own fetch timestamp, so once the
+too. Use only one of the two: given together, they stop the scan with
+an error before anything is fetched.
+Each cached article stores its own fetch timestamp, so once the
 *oldest* entry still in `cache.json` is 30 or more days old, the console
 prints a warning suggesting `--overwrite-cache` before the scan starts
 (this is only a heads-up; a stale cache still works normally otherwise
