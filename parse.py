@@ -917,9 +917,6 @@ def visible_text(value):
     return str(code)
 
 
-# At the start of the value, but trailing text ("2020-05-12 (Halle)") is
-# allowed, so an impossible month or day there is still recognized as one
-# instead of the value falling through to its leading year.
 # Characters no file title can contain; "|" would also split the API's
 # list of titles.
 _INVALID_IN_FILE_NAME_RE = re.compile(r"[\[\]{}|<>#\n]")
@@ -962,6 +959,9 @@ def image_file_titles(value: str) -> list[str]:
     return list(dict.fromkeys(title for title in titles if title is not None))
 
 
+# At the start of the value, but trailing text ("2020-05-12 (Halle)") is
+# allowed, so an impossible month or day there is still recognized as one
+# instead of the value falling through to its leading year.
 _ISO_DATE_RE = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?![\d-])")
 _GERMAN_DATE_RE = re.compile(r"(\d{1,2})\.\s*([A-Za-zäöüÄÖÜß]+)\s+(\d{3,4})")
 # Month and year without a day ("Juni 2021"), optionally narrowed down
