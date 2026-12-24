@@ -1999,6 +1999,146 @@ def test_raw_infobox_reaches_rules(monkeypatch, tmp_path, mode):
     assert "Seitenende" not in repr(ctx)
 
 
+# The nation's flag template is only half closed, so the infobox never is.
+_UNCLOSED_INFOBOX_PAGE = (
+    "{{Infobox Leichtathlet\n| kurzname = Heike Muster\n| nation = {{GER}\n"
+    "| disziplin = Weitsprung\n| status = v\n}}\n\n'''Heike Muster''' ist ..."
+)
+_BRACES_RULE = "infobox_braces_unbalanced"
+
+
+def _unclosed_draft(tmp_path) -> str:
+    path = tmp_path / "draft.wikitext"
+    path.write_text(_UNCLOSED_INFOBOX_PAGE, encoding="utf-8")
+    return str(path)
+
+
+def _stub_scan_with_unclosed_infobox(monkeypatch) -> None:
+    """A scan of one clean article, one with an unclosed infobox and one
+    without any infobox."""
+    _stub_scan_with_high_and_low_findings(monkeypatch)
+    pages = {
+        "Clean Athlete": "{{Infobox Leichtathlet|status=z}}",
+        "Heike Muster": _UNCLOSED_INFOBOX_PAGE,
+        "No Athlete": "Kein Infobox-Aufruf.",
+    }
+    monkeypatch.setattr(
+        main.fetch,
+        "fetch_all_with_cache",
+        lambda session, titles, use_cache=True, overwrite_cache=False: {
+            title: {"wikitext": wikitext, "categories": []}
+            for title, wikitext in pages.items()
+        },
+    )
+
+
+def test_run_check_reports_unclosed_infobox(monkeypatch, tmp_path, capsys):
+    def fail_lookup(session, titles):
+        raise AssertionError("nothing to look up without parameters")
+
+    monkeypatch.setattr(main.fetch, "templates_exist", fail_lookup)
+    path, json_output = _json_file(tmp_path)
+
+    result = main.run_check(_unclosed_draft(tmp_path), json_output=json_output)
+
+    assert result == main.EXIT_FINDINGS
+    out = capsys.readouterr().out
+    assert f"[VERY HIGH] {_BRACES_RULE}: The infobox is never closed" in out
+    assert "No Infobox Leichtathlet embedding found" not in out
+    document = json.loads(path.read_text(encoding="utf-8"))
+    [finding] = document["findings"]
+    assert finding["rule_id"] == _BRACES_RULE
+    assert finding["params"] == []
+
+
+def test_run_check_unclosed_infobox_respects_fail_on_none(tmp_path):
+    finding_filter = main.rules.FindingFilter(fail_on=None)
+    result = main.run_check(_unclosed_draft(tmp_path), finding_filter=finding_filter)
+    assert result == main.EXIT_OK
+
+
+@pytest.mark.parametrize("switched_off_by", ["flag", "suppression"])
+def test_run_check_unclosed_infobox_is_an_error_without_its_rule(
+    tmp_path, capsys, switched_off_by
+):
+    disabled = frozenset({_BRACES_RULE} if switched_off_by == "flag" else ())
+    if switched_off_by == "suppression":
+        _write_suppressions({"rule_id": _BRACES_RULE})
+
+    result = main.run_check(
+        _unclosed_draft(tmp_path),
+        finding_filter=main.rules.FindingFilter(disabled_rules=disabled),
+    )
+
+    assert result == main.EXIT_ERROR
+    out = capsys.readouterr().out
+    assert "can't be checked: its '{{' and '}}' don't match up" in out
+    assert "No findings." not in out
+
+
+def test_run_check_unclosed_infobox_suppression_lapses_with_the_excerpt(tmp_path):
+    draft = _unclosed_draft(tmp_path)
+    ctx = main.rules.Context(
+        params={}, infobox=main.parse.parse_infobox(_UNCLOSED_INFOBOX_PAGE)
+    )
+    [finding] = main.rules.run_checks(ctx)
+    _write_suppressions(
+        {
+            "rule_id": _BRACES_RULE,
+            "article": "draft.wikitext",
+            "fingerprint": main.suppress.fingerprint(finding, {}),
+        }
+    )
+    assert main.run_check(draft) == main.EXIT_OK
+
+    Path(draft).write_text(
+        _UNCLOSED_INFOBOX_PAGE.replace("{{GER}", "{{GDR}"), encoding="utf-8"
+    )
+    assert main.run_check(draft) == main.EXIT_FINDINGS
+
+
+def test_run_scan_reports_unclosed_infobox(monkeypatch, tmp_path, capsys):
+    _stub_scan_with_unclosed_infobox(monkeypatch)
+    report_path = tmp_path / "report.html"
+    json_path, json_output = _json_file(tmp_path)
+
+    result = main.run_scan(output=str(report_path), json_output=json_output)
+
+    assert result == main.EXIT_FINDINGS
+    assert "1 of 2 articles have findings" in capsys.readouterr().out
+    assert _has_finding_row(report_path.read_text(encoding="utf-8"), _BRACES_RULE)
+    document = json.loads(json_path.read_text(encoding="utf-8"))
+    assert {a["title"]: a["findings"] for a in document["articles"]} == {
+        "Clean Athlete": 0,
+        "Heike Muster": 1,
+    }
+    assert [f["rule_id"] for f in document["findings"]] == [_BRACES_RULE]
+
+
+def test_run_scan_names_unclosed_infobox_left_out_without_its_rule(
+    monkeypatch, tmp_path, capsys
+):
+    _stub_scan_with_unclosed_infobox(monkeypatch)
+    json_path, json_output = _json_file(tmp_path)
+
+    result = main.run_scan(
+        output=str(tmp_path / "report.html"),
+        finding_filter=main.rules.FindingFilter(
+            disabled_rules=frozenset({_BRACES_RULE})
+        ),
+        json_output=json_output,
+    )
+
+    assert result == main.EXIT_OK
+    captured = capsys.readouterr()
+    assert "0 of 1 articles have findings" in captured.out
+    assert "Warning: 1 article(s) left out" in captured.err
+    assert "Heike Muster" in captured.err
+    assert "No Athlete" not in captured.err
+    document = json.loads(json_path.read_text(encoding="utf-8"))
+    assert [a["title"] for a in document["articles"]] == ["Clean Athlete"]
+
+
 def test_run_check_hides_suppressed_finding_and_prints_hint(tmp_path, capsys):
     _write_suppressions(
         {"rule_id": "career_end_despite_active", "article": "draft.wikitext"}

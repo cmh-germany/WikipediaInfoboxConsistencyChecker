@@ -63,7 +63,7 @@ def fingerprint(finding: Finding, params: dict[str, str]) -> str:
     some messages change on their own over time (update_outdated states
     an age that grows every year). Values are hashed rather than stored,
     since fields like `medaillen` hold a whole medal table. A finding
-    without params (none at the time of writing) falls back to its
+    without params (infobox_braces_unbalanced) falls back to its
     message."""
     if finding.params:
         values = [

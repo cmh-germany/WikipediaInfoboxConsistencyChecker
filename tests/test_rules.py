@@ -1089,6 +1089,74 @@ def test_height_weight_real_bolt_plausible_no_finding(bolt_params):
 
 
 # ---------------------------------------------------------------------
+# unbalanced braces
+# ---------------------------------------------------------------------
+
+
+def _check_wikitext(wikitext):
+    infobox = parse.parse_infobox(wikitext)
+    ctx = rules.Context(
+        params=infobox.params or {},
+        categories=["Kategorie:Lebende Personen"],
+        today=TODAY,
+        infobox=infobox,
+    )
+    return rules.run_checks(ctx)
+
+
+@pytest.mark.parametrize(
+    "nation",
+    ["{{GER", "{{GER}"],  # the parser reads the parameters despite "{{GER}"
+)
+def test_never_closed_infobox_is_the_only_finding(nation):
+    # Once closed, the status would be reported, too.
+    wikitext = (
+        "{{Infobox Leichtathlet\n| kurzname   = Heike Muster\n"
+        f"| nation     = {nation}\n| status     = v\n}}}}\n\n'''Heike Muster'''"
+    )
+    [finding] = _check_wikitext(wikitext)
+    assert finding.rule_id == "infobox_braces_unbalanced"
+    assert finding.severity == "very high"
+    assert finding.params == []
+    assert finding.message == (
+        "The infobox is never closed: a '}}' is missing, either at its end or in "
+        "a template inside it. It starts with: '{{Infobox Leichtathlet | kurzname "
+        f"= Heike Muster | nation = {nation} | status = v }}}} '''Heike Muster''''"
+    )
+    assert finding.note is not None
+    assert "doesn't show the infobox at all" in finding.note
+
+
+def test_infobox_ended_early_is_flagged_next_to_other_findings():
+    findings = _check_wikitext(
+        "{{Infobox Leichtathlet\n| kurzname = Heike Muster\n| status = v\n"
+        "| nation = {{GER}}}}\n| sterbedatum = 1. Mai 2020\n}}\n"
+    )
+    # The lost death date causes the finding about the status.
+    assert finding_ids(findings) == {
+        "infobox_braces_unbalanced",
+        "status_deceased_without_death_date",
+        "deceased_but_living_person_category",
+    }
+    finding = finding_by_id(findings, "infobox_braces_unbalanced")
+    assert finding.severity == "very high"
+    assert finding.message.startswith("An extra '}}' ends the infobox too early, near:")
+    assert "{{GER}}}} | sterbedatum = 1. Mai 2020 }}" in finding.message
+    assert finding.note is not None
+    assert "further findings" in finding.note
+
+
+@pytest.mark.parametrize(
+    "fixture_name", ["bolt_wikitext", "owens_wikitext", "drechsler_wikitext"]
+)
+def test_balanced_real_infobox_with_stray_braces_later_is_not_flagged(
+    fixture_name, request
+):
+    wikitext = request.getfixturevalue(fixture_name) + "\nText {{GER und mehr. }} }}"
+    assert "infobox_braces_unbalanced" not in finding_ids(_check_wikitext(wikitext))
+
+
+# ---------------------------------------------------------------------
 # parameter names
 # ---------------------------------------------------------------------
 
