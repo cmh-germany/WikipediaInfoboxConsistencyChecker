@@ -745,17 +745,17 @@ def test_extract_incomplete_medal_entries_real_bolt_none(bolt_params):
 
 def test_parse_medal_aliases_real_template_excerpt(medal_template_source):
     assert parse.parse_medal_aliases(medal_template_source) == {
-        "Olympische Sommerspiele": True,
-        "[[Olympische Sommerspiele]]": True,
-        "Olympische Spiele": True,
-        "[[Olympische Spiele]]": True,
-        "Olympia": True,
-        "Commonwealth Games": True,
-        "British Empire Games": False,
-        "Leichtathletik-Europameisterschaften": True,
-        "Leichtathletik-EM": True,
-        "Leichtathletik-Afrikameisterschaften": True,
-        "Leichtathletik-Asienmeisterschaften": False,
+        "Olympische Sommerspiele": "Olympische Spiele",
+        "[[Olympische Sommerspiele]]": "Olympische Spiele",
+        "Olympische Spiele": "Olympische Spiele",
+        "[[Olympische Spiele]]": "Olympische Spiele",
+        "Olympia": "Olympische Spiele",
+        "Commonwealth Games": "Commonwealth Games",
+        "British Empire Games": None,
+        "Leichtathletik-Europameisterschaften": "Europameisterschaften",
+        "Leichtathletik-EM": "Europameisterschaften",
+        "Leichtathletik-Afrikameisterschaften": "Afrikameisterschaften",
+        "Leichtathletik-Asienmeisterschaften": None,
     }
 
 
@@ -763,14 +763,14 @@ def test_parse_medal_aliases_real_template_excerpt(medal_template_source):
     ("cases", "expected"),
     [
         # The first of two equal names wins, like in MediaWiki.
-        ("|EM=[[Datei:EAA.svg]]|EM=[[Europameisterschaften]]", {"EM": True}),
+        ("|EM=[[Datei:EAA.svg]]&nbsp;[[EM]]|EM=[[X]]", {"EM": "EM"}),
         # Comments belong neither to a name nor to its output.
-        ("|<!-- alt -->EM=[[X]]<!-- [[Datei:EAA.svg]] -->", {"EM": False}),
+        ("|<!-- alt -->EM=[[X]]<!-- [[Datei:EAA.svg]] -->", {"EM": None}),
         # A name sharing the default output isn't a known one, and the
         # default doesn't hide the names after it.
-        ("|#default={{{Wo}}}|WM=[[Datei:WA.svg]]", {"WM": True}),
+        ("|#default={{{Wo}}}|WM=[[Datei:WA.svg]] [[X|WM]]", {"WM": "WM"}),
         # Names at the end without any output of their own.
-        ("|EM=[[X]]|WM", {"EM": False}),
+        ("|EM=[[X]]|WM", {"EM": None}),
     ],
 )
 def test_parse_medal_aliases_switch_details(cases, expected):
@@ -792,27 +792,29 @@ def test_parse_medal_aliases_without_competition_list(source):
 
 
 @pytest.mark.parametrize(
-    ("wo", "target"),
+    ("wo", "target", "shown"),
     [
         # real: Haile Gebrselassie
         (
             "[[Leichtathletik-Afrikameisterschaften|Afrikameisterschaften]]",
             "Leichtathletik-Afrikameisterschaften",
+            "Afrikameisterschaften",
         ),
         # real: Simone Niggli-Luder
-        ("[[World Games]]", "World Games"),
+        ("[[World Games]]", "World Games", "World Games"),
         # real: Roger Bannister
         (
             "[[Commonwealth Games | British Empire and Commonwealth Games]]",
             "Commonwealth Games",
+            "British Empire and Commonwealth Games",
         ),
-        ("[[Commonwealth_Games]]", "Commonwealth Games"),
+        ("[[Commonwealth_Games|''CWG'']]", "Commonwealth Games", "CWG"),
     ],
 )
-def test_extract_linked_medal_events(wo, target):
+def test_extract_linked_medal_events(wo, target, shown):
     value = f"{{{{Medaillen Sommersport | Wo = {wo}<!-- x -->\n|Gold|1954|Meile}}}}"
     assert parse.extract_linked_medal_events(value) == [
-        parse.LinkedMedalEvent(value=wo, target=target)
+        parse.LinkedMedalEvent(value=wo, target=target, shown=shown)
     ]
 
 

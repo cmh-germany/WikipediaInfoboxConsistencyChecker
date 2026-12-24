@@ -2057,7 +2057,7 @@ def test_linked_medal_event_hiding_its_logo_is_flagged(medal_template_source):
         "Use the plain name instead: 'Wo=[[Leichtathletik-Afrikameisterschaften|"
         "Afrikameisterschaften]]' -> 'Wo=Leichtathletik-Afrikameisterschaften'."
     )
-    assert "text shown may change" in finding.note
+    assert "text shown stays the same" in finding.note
 
 
 def test_several_linked_medal_events_in_one_finding(medal_template_source):
@@ -2066,14 +2066,14 @@ def test_several_linked_medal_events_in_one_finding(medal_template_source):
         "[[Leichtathletik-Europameisterschaften|Europameisterschaften]]",
         "[[Leichtathletik-Asienmeisterschaften]]",  # no logo, so not listed
         # Known as "[[Olympische Spiele]]", but not with a label.
-        "[[Olympische Spiele|Olympia]]",
+        "[[Olympische Spiele|Olympische Spiele]]",
     )
     assert finding.message == (
         "2 competitions are shown without their logo because their names are "
         "linked. Use the plain name instead: "
         "'Wo=[[Leichtathletik-Europameisterschaften|Europameisterschaften]]' -> "
         "'Wo=Leichtathletik-Europameisterschaften'; "
-        "'Wo=[[Olympische Spiele|Olympia]]' -> 'Wo=Olympische Spiele'."
+        "'Wo=[[Olympische Spiele|Olympische Spiele]]' -> 'Wo=Olympische Spiele'."
     )
 
 
@@ -2085,6 +2085,10 @@ def test_several_linked_medal_events_in_one_finding(medal_template_source):
         "[[Olympische Spiele]]",
         # Known, but shown without a logo either way.
         "[[Leichtathletik-Asienmeisterschaften|Asienmeisterschaften]]",
+        # The plain name would show another text.
+        "[[Olympische Spiele|Olympische Zwischenspiele]]",  # real: Martin Sheridan
+        # real: Roger Bannister
+        "[[Commonwealth Games|British Empire and Commonwealth Games]]",
         # Not a known name, so there is nothing to suggest.
         "[[Balkanspiele]]",
         "Schweizer Meisterschaften",
