@@ -694,6 +694,7 @@ flagged:
 | `medal_entry_incomplete` | medium | Incomplete medal entry |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `parameter_unknown` | medium | Unknown parameter name |
+| `parameter_duplicated` | medium | Parameter set more than once |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
 | `career_end_with_unknown_status` | low | Career end given despite unknown status |
 | `career_end_despite_paused` | low | Career end given despite paused status |
@@ -744,6 +745,12 @@ starts with a capital letter). A value without a name (`| foo`) is reported
 as such, under `parameter_unknown`. Parameters without a value are ignored.
 The known names are those in the template's TemplateData, plus `ß`, a
 display switch for Swiss articles that the template reads as well.
+
+`parameter_duplicated` reports a parameter that is set more than once if a
+value is lost that way: Wikipedia only uses the last one, even if it is
+empty (`verein=SC Halle | verein=` shows no club at all). All other rules
+read the last value too. Repeating the same value or an empty parameter is
+harmless and not reported.
 
 The `..._in_future` rules only report a date that lies entirely after
 today, so the current year or month is never in the future. For `update`,
@@ -1265,6 +1272,11 @@ by the tests only.
 in December 2026. No article is reported, so this rule is a safety net,
 too, and is covered by the tests only. What Wikipedia shows in the two
 cases was checked by rendering examples with the live template.
+
+**`parameter_duplicated` (issue #102):** validated against the same 1,473
+cached articles (the first ones the API lists, not a random sample) in
+December 2026. No article is reported, so this rule is a safety net as
+well, covered by the tests only.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 

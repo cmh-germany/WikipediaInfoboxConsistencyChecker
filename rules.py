@@ -101,6 +101,7 @@ RULE_TITLES = {
     "infobox_braces_unbalanced": "Unbalanced braces in the infobox",
     "parameter_unknown": "Unknown parameter name",
     "parameter_wrong_case": "Parameter name in the wrong letter case",
+    "parameter_duplicated": "Parameter set more than once",
     "nation_nonstandard_format": "Nation field in a non-standard format",
     "nation_code_unknown": "Unknown nation code",
     "nation_code_wrong_case": "Nation code in the wrong letter case",
@@ -156,6 +157,10 @@ class Finding:
     HTML report's own column, CSV-style copy/paste, filtering) can treat
     the core finding text and the aside independently instead of having
     to parse one out of the other.
+
+    `extra_values` holds values the finding is about that aren't in the
+    parsed params (e.g. the lost ones of a repeated parameter), so that a
+    suppression lapses when they change (see suppress.fingerprint).
     """
 
     rule_id: str
@@ -163,6 +168,7 @@ class Finding:
     message: str
     params: list = field(default_factory=list)
     note: str | None = None
+    extra_values: tuple[str, ...] = ()
 
     @property
     def title(self):
@@ -993,6 +999,44 @@ def check_parameter_names(ctx: Context) -> list[Finding]:
     return findings
 
 
+def check_duplicated_parameters(ctx: Context) -> list[Finding]:
+    """Flags parameters set more than once if that loses a value:
+    MediaWiki only uses the last one, even if it is empty. Repeating the
+    same value or an empty parameter is harmless. Needs ctx.infobox, since
+    ctx.params only holds the last values."""
+    if ctx.infobox is None:
+        return []
+    values_by_name: dict[str, list[str]] = {}
+    for name, value in ctx.infobox.ordered_params:
+        values_by_name.setdefault(name, []).append(value)
+    findings = []
+    for name, (*earlier, last) in values_by_name.items():
+        # dict.fromkeys: each lost value once, in the order written.
+        lost = tuple(dict.fromkeys(v for v in earlier if v and v != last))
+        if not lost:
+            continue
+        used = f"'{_shortened(last)}'" if last else "which is empty"
+        quoted = ", ".join(f"'{_shortened(value)}'" for value in lost)
+        note = None
+        if _UNNAMED_VALUE_RE.fullmatch(name):
+            note = (
+                "Values without a parameter name ('| value') are numbered "
+                "'1', '2', ... and can collide with a parameter of that name."
+            )
+        findings.append(
+            Finding(
+                "parameter_duplicated",
+                MEDIUM,
+                f"The parameter '{name}' is set more than once with different "
+                f"values. Only the last one counts, {used}; lost: {quoted}.",
+                params=[name],
+                note=note,
+                extra_values=lost,
+            )
+        )
+    return findings
+
+
 # All-lowercase codes ("ger") count too: the infobox looks them up just
 # the same and they render wrong, so they belong to the wrong-case check
 # rather than to the plain-text format hint -- but only if the uppercase
@@ -1554,6 +1598,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     ),
     check_infobox_braces: frozenset({"infobox_braces_unbalanced"}),
     check_parameter_names: frozenset({"parameter_unknown", "parameter_wrong_case"}),
+    check_duplicated_parameters: frozenset({"parameter_duplicated"}),
     check_nation_code: frozenset(
         {"nation_nonstandard_format", *NATION_EXISTENCE_RULE_IDS}
     ),

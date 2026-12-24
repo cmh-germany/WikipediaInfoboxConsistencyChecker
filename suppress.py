@@ -62,14 +62,19 @@ def fingerprint(finding: Finding, params: dict[str, str]) -> str:
     someone edits those fields. Deliberately not based on the message:
     some messages change on their own over time (update_outdated states
     an age that grows every year). Values are hashed rather than stored,
-    since fields like `medaillen` hold a whole medal table. A finding
+    since fields like `medaillen` hold a whole medal table. Values that
+    aren't in `params` count too if the finding has them as extra_values
+    (left out otherwise, so existing suppressions keep matching). A finding
     without params (infobox_braces_unbalanced) falls back to its
     message."""
     if finding.params:
         values = [
             [name, params.get(name, "").strip()] for name in sorted(finding.params)
         ]
-        payload = json.dumps([finding.rule_id, values], ensure_ascii=False)
+        content: list[object] = [finding.rule_id, values]
+        if finding.extra_values:
+            content.append(finding.extra_values)
+        payload = json.dumps(content, ensure_ascii=False)
     else:
         payload = json.dumps([finding.rule_id, finding.message], ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]

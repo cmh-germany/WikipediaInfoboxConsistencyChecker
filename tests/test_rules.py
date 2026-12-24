@@ -1280,6 +1280,78 @@ def test_unknown_and_wrong_case_parameters_without_value_no_finding():
     assert _parameter_name_findings(params) == []
 
 
+def _duplicate_findings(arguments):
+    infobox = parse.parse_infobox(f"{{{{Infobox Leichtathlet\n{arguments}\n}}}}")
+    assert infobox.params is not None
+    ctx = rules.Context(params=infobox.params, today=TODAY, infobox=infobox)
+    return [f for f in rules.run_checks(ctx) if f.rule_id == "parameter_duplicated"]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "used", "lost"),
+    [
+        ("| verein = SC Halle\n| verein = USC Mainz", "'USC Mainz'", "'SC Halle'"),
+        ("| verein = SC Halle\n| verein = <!-- ? -->", "which is empty", "'SC Halle'"),
+        # Every lost value is named once, without the empty one and the
+        # one that is used in the end.
+        (
+            "| verein = USC Mainz\n| verein = SC Halle\n| verein =\n"
+            "| verein = [[LG Nord Berlin]]\n| verein = SC Halle\n| verein = USC Mainz",
+            "'USC Mainz'",
+            "'SC Halle', '[[LG Nord Berlin]]'",
+        ),
+        # Too long to quote in full.
+        (
+            f"| verein = {61 * 'x'}\n| verein = {61 * 'y'}",
+            f"'{60 * 'y'}...'",
+            f"'{60 * 'x'}...'",
+        ),
+    ],
+)
+def test_parameter_set_twice_is_flagged_if_a_value_is_lost(arguments, used, lost):
+    [finding] = _duplicate_findings(arguments)
+    assert finding.severity == "medium"
+    assert finding.params == ["verein"]
+    assert finding.message == (
+        "The parameter 'verein' is set more than once with different values. "
+        f"Only the last one counts, {used}; lost: {lost}."
+    )
+    assert finding.note is None
+
+
+def test_each_duplicated_parameter_gets_its_own_finding():
+    findings = _duplicate_findings(
+        "| status = a\n| verein = SC Halle\n| status = z\n| verein = USC Mainz"
+    )
+    assert [f.params for f in findings] == [["status"], ["verein"]]
+
+
+def test_unnamed_value_colliding_with_a_numbered_parameter_is_explained():
+    [finding] = _duplicate_findings("| status = z | SC Halle | 1 = USC Mainz")
+    assert finding.params == ["1"]
+    assert "lost: 'SC Halle'" in finding.message
+    assert "without a parameter name" in finding.note
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        "| verein = SC Halle\n| verein = SC Halle <!-- bis 1990 -->",
+        "| sterbedatum =\n| sterbedatum =",
+        "| verein =\n| verein = SC Halle",
+        # Two different parameters: names are case-sensitive.
+        "| verein = SC Halle\n| Verein = USC Mainz",
+        "| status = z | SC Halle | USC Mainz",
+    ],
+)
+def test_repeated_parameter_without_a_lost_value_no_finding(arguments):
+    assert _duplicate_findings(arguments) == []
+
+
+def test_duplicated_parameters_are_not_checked_without_the_raw_infobox():
+    assert "parameter_duplicated" not in finding_ids(check({"verein": "USC Mainz"}))
+
+
 # ---------------------------------------------------------------------
 # nation
 # ---------------------------------------------------------------------
