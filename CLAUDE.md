@@ -75,6 +75,21 @@ For anything smaller, extend the module that already owns that concern.
 * Prefer composition over inheritance.
 * Use `@property` for computed attributes rather than a getter-style method.
 
+## Rule Accuracy
+
+The goal is to find true errors and to keep false positives to a minimum.
+
+* When a case can't be told apart reliably from a correct article, or has no
+  safe fix, don't report it.
+* **Document what is ignored in a follow-up issue.** When a change knowingly
+  leaves out cases that may be true errors, open a GitHub issue for them (or
+  extend an existing one) instead of only mentioning them in the PR. State
+  what is ignored and why, how many articles are affected, real examples, and
+  what would be needed to report them. Link the issue in the PR, and describe
+  the gap in the README's Known Limitations.
+* No issue is needed for cases that are correct as they are, or that the
+  maintainer has decided not to track.
+
 ## Error Handling
 
 * Never swallow an exception silently — at minimum log it; a bare `except:`
