@@ -19,6 +19,7 @@ from parse import (
     date_range,
     extract_implausible_medal_years,
     extract_incomplete_medal_entries,
+    extract_linked_medal_events,
     extract_medal_link_mismatches,
     extract_medal_years,
     extract_template_names,
@@ -112,6 +113,7 @@ RULE_TITLES = {
     "medal_year_implausible": "Implausible medal year",
     "medal_link_year_mismatch": "Medal link leads to a different year",
     "medal_entry_incomplete": "Incomplete medal entry",
+    "medal_event_link_without_logo": "Linked competition name hides the logo",
     "medal_year_in_future": "Medal year in the future",
     "medal_before_birth": "Medal year before birth",
     "medal_implausibly_young": "Implausibly young age at first medal",
@@ -230,6 +232,10 @@ class Context:
     today: date | None = None
     nation_exists: dict | None = None  # {"Vorlage:GER": True, ...}, optional
     discipline_exists: dict | None = None  # {"100-Meter-Lauf": True, ...}, optional
+    # {"Leichtathletik-EM": "Europameisterschaften", ...}: the names
+    # Vorlage:Medaillen Sommersport knows and the text shown next to their
+    # logo (None: no logo), optional
+    medal_aliases: dict[str, str | None] | None = None
     image_exists: dict | None = None  # {"Datei:Foo.jpg": True, ...}, optional
     infobox: Infobox | None = None  # raw details that params loses, optional
 
@@ -1420,6 +1426,47 @@ def check_medal_entry_incomplete(ctx: Context) -> list[Finding]:
     ]
 
 
+def check_medal_event_link_without_logo(ctx: Context) -> list[Finding]:
+    """Flags a "Wo=" value that links a competition the template knows by
+    its plain name and would show with a logo: written as a link, the value
+    isn't recognized, so the logo is missing. Only if the link's target is
+    such a name and the text shown stays the same, so there is always a safe
+    fix: "[[Olympische Spiele|Olympische Zwischenspiele]]" is left alone,
+    as the plain name would lose the distinction. Some names are known in a
+    linked form too ("[[Olympische Spiele]]"), which is fine as it is. Low,
+    since only the display suffers. One finding per article, like
+    medal_year_implausible."""
+    aliases = ctx.medal_aliases
+    if aliases is None:
+        return []
+    events = [
+        event
+        for event in extract_linked_medal_events(ctx.get("medaillen"))
+        if aliases.get(event.target) == event.shown and event.value not in aliases
+    ]
+    if not events:
+        return []
+    fixes = "; ".join(f"'Wo={e.value}' -> 'Wo={e.target}'" for e in events)
+    subject = (
+        "A competition is shown without its logo because its name is linked"
+        if len(events) == 1
+        else f"{len(events)} competitions are shown without their logo because "
+        "their names are linked"
+    )
+    return [
+        Finding(
+            "medal_event_link_without_logo",
+            LOW,
+            f"{subject}. Use the plain name instead: {fixes}.",
+            params=["medaillen"],
+            note=(
+                "The template then adds the logo and the link itself; the text "
+                "shown stays the same."
+            ),
+        )
+    ]
+
+
 def _split_medal_years(ctx: Context) -> tuple[list[int], list[int]]:
     """The plausible medal years up to today and those in the future, so
     that rules comparing medal years with other dates never reason about
@@ -1634,6 +1681,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_medal_year_implausible: frozenset({"medal_year_implausible"}),
     check_medal_link_year_mismatch: frozenset({"medal_link_year_mismatch"}),
     check_medal_entry_incomplete: frozenset({"medal_entry_incomplete"}),
+    check_medal_event_link_without_logo: frozenset({"medal_event_link_without_logo"}),
     check_medal_year_in_future: frozenset({"medal_year_in_future"}),
     check_medal_year_before_birth: frozenset(
         {"medal_before_birth", "medal_implausibly_young"}

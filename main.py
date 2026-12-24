@@ -38,8 +38,11 @@ import re
 import sys
 import urllib.parse
 import webbrowser
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+
+import requests
 
 import fetch
 import json_report
@@ -411,6 +414,34 @@ def _print_suppressed(
         )
 
 
+def _load_medal_aliases(
+    session: requests.Session, medal_fields: Iterable[str], skipped: frozenset[str]
+) -> dict[str, str | None] | None:
+    """The competition names Vorlage:Medaillen Sommersport knows, for the
+    rule medal_event_link_without_logo; None if the rule can't or needn't
+    run. Costs one request, made only if one of the 'medaillen' values
+    holds a linked name. As only this low-severity rule depends on it, a
+    failure is a warning rather than the end of the run."""
+    if "medal_event_link_without_logo" in skipped:
+        return None
+    if not any(parse.extract_linked_medal_events(value) for value in medal_fields):
+        return None
+    try:
+        source = fetch.fetch_page_source(session, fetch.MEDAL_TEMPLATE_NAME)
+    except (requests.RequestException, RuntimeError) as e:
+        problem = f"could not be read ({_sanitize_console_text(str(e))})"
+    else:
+        if aliases := parse.parse_medal_aliases(source or ""):
+            return aliases
+        problem = "holds no list of competition names"
+    print(
+        f"Warning: {fetch.MEDAL_TEMPLATE_NAME} {problem} -- skipping the rule "
+        "medal_event_link_without_logo in this run.",
+        file=sys.stderr,
+    )
+    return None
+
+
 def run_check(
     target,
     session=None,
@@ -510,6 +541,8 @@ def run_check(
     if discipline:
         discipline_exists = fetch.templates_exist(session, [discipline])
 
+    medal_aliases = _load_medal_aliases(session, [params.get("medaillen", "")], skipped)
+
     image_titles = []
     if "image_missing" not in skipped:
         image_titles = parse.image_file_titles(params.get("bild", ""))
@@ -522,6 +555,7 @@ def run_check(
         categories=categories,
         nation_exists=nation_exists,
         discipline_exists=discipline_exists,
+        medal_aliases=medal_aliases,
         image_exists=image_exists,
         infobox=infobox,
     )
@@ -673,6 +707,12 @@ def run_scan(
         print(f"Checking {len(all_disciplines)} distinct bare discipline links ...")
         discipline_exists = fetch.templates_exist(session, list(all_disciplines))
 
+    medal_aliases = _load_medal_aliases(
+        session,
+        (params.get("medaillen", "") for _, params, _ in parsed.values()),
+        skipped,
+    )
+
     image_exists = None
     if "image_missing" not in skipped:
         print(
@@ -696,6 +736,7 @@ def run_scan(
             categories=categories,
             nation_exists=nation_exists,
             discipline_exists=discipline_exists,
+            medal_aliases=medal_aliases,
             image_exists=image_exists,
             infobox=infobox,
         )

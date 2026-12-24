@@ -743,6 +743,111 @@ def test_extract_incomplete_medal_entries_real_bolt_none(bolt_params):
     assert parse.extract_incomplete_medal_entries(bolt_params["medaillen"]) == []
 
 
+def test_parse_medal_aliases_real_template_excerpt(medal_template_source):
+    assert parse.parse_medal_aliases(medal_template_source) == {
+        "Olympische Sommerspiele": "Olympische Spiele",
+        "[[Olympische Sommerspiele]]": "Olympische Spiele",
+        "Olympische Spiele": "Olympische Spiele",
+        "[[Olympische Spiele]]": "Olympische Spiele",
+        "Olympia": "Olympische Spiele",
+        "Commonwealth Games": "Commonwealth Games",
+        "British Empire Games": None,
+        "Leichtathletik-Europameisterschaften": "Europameisterschaften",
+        "Leichtathletik-EM": "Europameisterschaften",
+        "Leichtathletik-Afrikameisterschaften": "Afrikameisterschaften",
+        "Leichtathletik-Asienmeisterschaften": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("cases", "expected"),
+    [
+        # The first of two equal names wins, like in MediaWiki.
+        ("|EM=[[Datei:EAA.svg]]&nbsp;[[EM]]|EM=[[X]]", {"EM": "EM"}),
+        # Comments belong neither to a name nor to its output.
+        ("|<!-- alt -->EM=[[X]]<!-- [[Datei:EAA.svg]] -->", {"EM": None}),
+        # A name sharing the default output isn't a known one, and the
+        # default doesn't hide the names after it.
+        ("|#default={{{Wo}}}|WM=[[Datei:WA.svg]] [[X|WM]]", {"WM": "WM"}),
+        # Names at the end without any output of their own.
+        ("|EM=[[X]]|WM", {"EM": None}),
+    ],
+)
+def test_parse_medal_aliases_switch_details(cases, expected):
+    source = "{{medaillen|Wo={{#switch:{{{Wo|}}}" + cases + "}}}}"
+    assert parse.parse_medal_aliases(source) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "",
+        "#WEITERLEITUNG [[Vorlage:Medaillen]]",
+        # A #switch over another argument isn't the competition list.
+        "{{medaillen|Kopf={{#switch:{{{Kopf|}}}|DDR=[[Datei:DDR.svg]]}}}}",
+    ],
+)
+def test_parse_medal_aliases_without_competition_list(source):
+    assert parse.parse_medal_aliases(source) == {}
+
+
+@pytest.mark.parametrize(
+    ("wo", "target", "shown"),
+    [
+        # real: Haile Gebrselassie
+        (
+            "[[Leichtathletik-Afrikameisterschaften|Afrikameisterschaften]]",
+            "Leichtathletik-Afrikameisterschaften",
+            "Afrikameisterschaften",
+        ),
+        # real: Simone Niggli-Luder
+        ("[[World Games]]", "World Games", "World Games"),
+        # real: Roger Bannister
+        (
+            "[[Commonwealth Games | British Empire and Commonwealth Games]]",
+            "Commonwealth Games",
+            "British Empire and Commonwealth Games",
+        ),
+        ("[[Commonwealth_Games|''CWG'']]", "Commonwealth Games", "CWG"),
+    ],
+)
+def test_extract_linked_medal_events(wo, target, shown):
+    value = f"{{{{Medaillen Sommersport | Wo = {wo}<!-- x -->\n|Gold|1954|Meile}}}}"
+    assert parse.extract_linked_medal_events(value) == [
+        parse.LinkedMedalEvent(value=wo, target=target, shown=shown)
+    ]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "",
+        "{{Medaillen Sommersport|Wo=Leichtathletik-EM|Gold|Rom 1987|100 m}}",
+        "{{Medaillen Sommersport|Gold|[[Rom]]|100 m}}",
+        # A linked heading is no competition name.
+        "{{Medaillen Sommersport|Kopf=[[World Games]]|Wo=EM|Gold|Rom 1987|100 m}}",
+        # Another template's Wo=.
+        "{{Medaillen Wintersport|Wo=[[World Games]]|Gold|Rom 1987|100 m}}",
+        # The link isn't all there is: a logo added by hand, a note on the
+        # team (both real forms), a footnote.
+        "{{Medaillen Sommersport|Wo=[[Datei:Flag of PASO.svg|30px]] "
+        "[[Panamerikanische Spiele]]|Gold|1987 Indianapolis|100 m}}",
+        "{{Medaillen Sommersport|Wo=[[Leichtathletik-Weltmeisterschaften|"
+        "Weltmeisterschaften]]\n{{MedaillenLand | {{DDR}} }}|Gold|Rom 1987|100 m}}",
+        "{{Medaillen Sommersport|Wo=[[World Games]]<ref>IWGA</ref>|Gold|2001|OL}}",
+    ],
+)
+def test_extract_linked_medal_events_ignores_other_values(value):
+    assert parse.extract_linked_medal_events(value) == []
+
+
+def test_extract_linked_medal_events_lists_each_value_once():
+    call = "{{Medaillen Sommersport|Wo=[[%s]]|Gold|2001 Akita|OL}}"
+    value = "\n".join(call % name for name in ("World Games", "EM", "World Games"))
+    events = parse.extract_linked_medal_events(value)
+    assert [event.target for event in events] == ["World Games", "EM"]
+
+
 def test_truncated_medal_entry_still_skipped_by_medal_years():
     # Unchanged since issue #25: the other medal rules still don't read
     # a truncated last entry, it's reported as incomplete instead.

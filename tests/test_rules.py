@@ -2029,6 +2029,82 @@ def test_complete_medal_entries_not_flagged(medaillen):
     assert "medal_entry_incomplete" not in finding_ids(check({"medaillen": medaillen}))
 
 
+def _check_medal_events(template_source, *wo_values):
+    """The findings for one {{Medaillen Sommersport}} call per value, with
+    the names known to the real template (excerpt)."""
+    calls = (
+        f"{{{{Medaillen Sommersport|Wo={wo}|Gold|Rom 1987|100 m}}}}" for wo in wo_values
+    )
+    ctx = rules.Context(
+        params={"medaillen": "\n".join(calls)},
+        today=TODAY,
+        medal_aliases=parse.parse_medal_aliases(template_source),
+    )
+    return rules.run_checks(ctx)
+
+
+def test_linked_medal_event_hiding_its_logo_is_flagged(medal_template_source):
+    [finding] = _check_medal_events(
+        medal_template_source,
+        # real: Haile Gebrselassie
+        "[[Leichtathletik-Afrikameisterschaften|Afrikameisterschaften]]",
+    )
+    assert finding.rule_id == "medal_event_link_without_logo"
+    assert finding.severity == "low"
+    assert finding.params == ["medaillen"]
+    assert finding.message == (
+        "A competition is shown without its logo because its name is linked. "
+        "Use the plain name instead: 'Wo=[[Leichtathletik-Afrikameisterschaften|"
+        "Afrikameisterschaften]]' -> 'Wo=Leichtathletik-Afrikameisterschaften'."
+    )
+    assert "text shown stays the same" in finding.note
+
+
+def test_several_linked_medal_events_in_one_finding(medal_template_source):
+    [finding] = _check_medal_events(
+        medal_template_source,
+        "[[Leichtathletik-Europameisterschaften|Europameisterschaften]]",
+        "[[Leichtathletik-Asienmeisterschaften]]",  # no logo, so not listed
+        # Known as "[[Olympische Spiele]]", but not with a label.
+        "[[Olympische Spiele|Olympische Spiele]]",
+    )
+    assert finding.message == (
+        "2 competitions are shown without their logo because their names are "
+        "linked. Use the plain name instead: "
+        "'Wo=[[Leichtathletik-Europameisterschaften|Europameisterschaften]]' -> "
+        "'Wo=Leichtathletik-Europameisterschaften'; "
+        "'Wo=[[Olympische Spiele|Olympische Spiele]]' -> 'Wo=Olympische Spiele'."
+    )
+
+
+@pytest.mark.parametrize(
+    "wo",
+    [
+        "Leichtathletik-Afrikameisterschaften",
+        # The template knows this linked form and shows the logo.
+        "[[Olympische Spiele]]",
+        # Known, but shown without a logo either way.
+        "[[Leichtathletik-Asienmeisterschaften|Asienmeisterschaften]]",
+        # The plain name would show another text.
+        "[[Olympische Spiele|Olympische Zwischenspiele]]",  # real: Martin Sheridan
+        # real: Roger Bannister
+        "[[Commonwealth Games|British Empire and Commonwealth Games]]",
+        # Not a known name, so there is nothing to suggest.
+        "[[Balkanspiele]]",
+        "Schweizer Meisterschaften",
+        # Names are case-sensitive.
+        "[[Commonwealth games]]",
+    ],
+)
+def test_medal_event_without_a_fix_not_flagged(medal_template_source, wo):
+    assert _check_medal_events(medal_template_source, wo) == []
+
+
+def test_linked_medal_event_skipped_without_the_known_names():
+    medaillen = "{{Medaillen Sommersport|Wo=[[World Games]]|Gold|2001 Akita|OL}}"
+    assert check({"medaillen": medaillen}) == []
+
+
 @pytest.mark.parametrize(
     "year_place",
     [

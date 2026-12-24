@@ -1672,6 +1672,125 @@ def test_run_scan_skips_lookups_for_disabled_rules(monkeypatch, capsys, tmp_path
     assert "distinct bare discipline links" in out
 
 
+_LINKED_EVENT_RULE = "medal_event_link_without_logo"
+# The status also gives a finding that needs no lookup.
+_LINKED_EVENT_WIKITEXT = (
+    "{{Infobox Leichtathlet|status=aktiv|medaillen="
+    "{{Medaillen Sommersport|Wo=[[Leichtathletik-Afrikameisterschaften|"
+    "Afrikameisterschaften]]|Gold|Kairo 1987|100 m}}}}"
+)
+
+
+def _record_source_requests(monkeypatch, answer) -> list[str]:
+    """Makes fetch.fetch_page_source answer with `answer` (raised if it is
+    an exception) and records the titles asked for."""
+    requested: list[str] = []
+
+    def _fetch_page_source(session, title):
+        requested.append(title)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(main.fetch, "fetch_page_source", _fetch_page_source)
+    return requested
+
+
+def _rule_ids_in_mode(
+    monkeypatch, tmp_path, mode, wikitext=_LINKED_EVENT_WIKITEXT, disabled=()
+) -> list[str]:
+    """The sorted rule IDs found in a draft (--check), or in two articles
+    with the same wikitext (--scan)."""
+    json_path, json_output = _json_file(tmp_path)
+    finding_filter = main.rules.FindingFilter(disabled_rules=frozenset(disabled))
+    if mode == "check":
+        draft = tmp_path / "draft.wikitext"
+        draft.write_text(wikitext, encoding="utf-8")
+        result = main.run_check(
+            str(draft), finding_filter=finding_filter, json_output=json_output
+        )
+    else:
+        _stub_scan_with_high_and_low_findings(monkeypatch)
+        monkeypatch.setattr(
+            main.fetch,
+            "fetch_all_with_cache",
+            lambda session, titles, use_cache=True, overwrite_cache=False: {
+                title: {"wikitext": wikitext, "categories": []}
+                for title in ("Athlete A", "Athlete B")
+            },
+        )
+        result = main.run_scan(
+            output=str(tmp_path / "report.html"),
+            finding_filter=finding_filter,
+            json_output=json_output,
+        )
+    assert result == main.EXIT_FINDINGS
+    document = json.loads(json_path.read_text(encoding="utf-8"))
+    return sorted(finding["rule_id"] for finding in document["findings"])
+
+
+@pytest.mark.parametrize(("mode", "articles"), [("check", 1), ("scan", 2)])
+def test_linked_medal_event_found_with_one_request(
+    monkeypatch, tmp_path, capsys, medal_template_source, mode, articles
+):
+    requested = _record_source_requests(monkeypatch, medal_template_source)
+
+    rule_ids = _rule_ids_in_mode(monkeypatch, tmp_path, mode)
+
+    assert (
+        rule_ids
+        == [_LINKED_EVENT_RULE] * articles + ["status_code_spelled_out"] * articles
+    )
+    assert requested == ["Vorlage:Medaillen Sommersport"]
+    assert "Warning" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("mode", ["check", "scan"])
+@pytest.mark.parametrize("reason", ["disabled", "suppressed", "no linked name"])
+def test_medal_template_not_requested_if_not_needed(
+    monkeypatch, tmp_path, medal_template_source, mode, reason
+):
+    requested = _record_source_requests(monkeypatch, medal_template_source)
+    wikitext = _LINKED_EVENT_WIKITEXT
+    if reason == "suppressed":
+        _write_suppressions({"rule_id": _LINKED_EVENT_RULE})
+    elif reason == "no linked name":
+        wikitext = (
+            "{{Infobox Leichtathlet|status=aktiv|medaillen={{Medaillen "
+            "Sommersport|Wo=Leichtathletik-EM|Gold|[[Rom]] 1987|100 m}}}}"
+        )
+    disabled = {_LINKED_EVENT_RULE} if reason == "disabled" else ()
+
+    rule_ids = _rule_ids_in_mode(monkeypatch, tmp_path, mode, wikitext, disabled)
+
+    assert set(rule_ids) == {"status_code_spelled_out"}
+    assert requested == []
+
+
+@pytest.mark.parametrize("mode", ["check", "scan"])
+@pytest.mark.parametrize(
+    ("answer", "problem"),
+    [
+        (main.requests.ConnectionError("timed out"), "could not be read (timed out)"),
+        (RuntimeError("maxlag"), "could not be read (maxlag)"),
+        (None, "holds no list of competition names"),
+        ("#WEITERLEITUNG [[Vorlage:X]]", "holds no list of competition names"),
+    ],
+)
+def test_unreadable_medal_template_only_skips_its_rule(
+    monkeypatch, tmp_path, capsys, mode, answer, problem
+):
+    _record_source_requests(monkeypatch, answer)
+
+    rule_ids = _rule_ids_in_mode(monkeypatch, tmp_path, mode)
+
+    assert set(rule_ids) == {"status_code_spelled_out"}
+    warning = f"Warning: Vorlage:Medaillen Sommersport {problem} -- skipping the rule"
+    err = capsys.readouterr().err
+    assert err.count(warning) == 1
+    assert _LINKED_EVENT_RULE in err
+
+
 _IMAGE_PAGES = {
     "Heike Muster": "{{Infobox Leichtathlet|bild=[[Datei:Fehlt.jpg|240px]]}}",
     "Rick Mitchell": "{{Infobox Leichtathlet|bild=Rick Mitchell.jpg}}",

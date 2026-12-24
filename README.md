@@ -516,7 +516,8 @@ Whenever something is hidden, the console prints a `Filter active: ...`
 line naming the active `--fail-on`/`--disable-rule` settings, and the
 HTML report repeats it in its header, so a filtered report isn't
 mistaken for a cleaner corpus. Since disabled rules aren't run at all,
-disabling `discipline_link_unknown`, `image_missing`, or both `nation_code_unknown` and
+disabling `discipline_link_unknown`, `image_missing`,
+`medal_event_link_without_logo`, or both `nation_code_unknown` and
 `nation_code_wrong_case`, also skips the Wikipedia lookups those rules
 need, which makes a run slightly faster.
 
@@ -709,6 +710,7 @@ flagged:
 | `date_unparseable` | low | Date that could not be interpreted |
 | `medal_implausibly_young` | low | Implausibly young age at first medal |
 | `medal_total_not_a_number` | low | Medal total is not a number |
+| `medal_event_link_without_logo` | low | Linked competition name hides the logo |
 | `caption_without_image` | low | Image caption given without an image |
 | `status_code_spelled_out` | low | Status code spelled out instead of abbreviated |
 | `height_not_numeric` / `weight_not_numeric` | low | Height/weight is not a plain number |
@@ -758,6 +760,17 @@ value is lost that way: Wikipedia only uses the last one, even if it is
 empty (`verein=SC Halle | verein=` shows no club at all). All other rules
 read the last value too. Repeating the same value or an empty parameter is
 harmless and not reported.
+
+`medal_event_link_without_logo` reports a competition in `medaillen` whose
+name is written as a link, although `Vorlage:Medaillen Sommersport` would
+show it with a logo under its plain name:
+`Wo=[[Leichtathletik-Afrikameisterschaften|Afrikameisterschaften]]` shows
+no logo, `Wo=Leichtathletik-Afrikameisterschaften` does (and still links
+the article). It is only reported if the text shown stays the same. The
+message names each such value of the article and the plain name to use
+instead. The names the template knows are read from its source on
+Wikipedia, with one request per run, and only if an article has a linked
+name. If that fails, a warning is printed and only this rule is skipped.
 
 The `..._in_future` rules only report a date that lies entirely after
 today, so the current year or month is never in the future. For `update`,
@@ -962,8 +975,9 @@ documented there keeps working.
 
 * `fetch.py` -- access to the MediaWiki API (article list, wikitext,
   categories, existence check for nation templates, discipline links and
-  images), with local caches for articles (including age tracking) and
-  existing images; honors MediaWiki's `maxlag`
+  images, source of `Vorlage:Medaillen Sommersport`), with local caches
+  for articles (including age tracking) and existing images; honors
+  MediaWiki's `maxlag`
 * `throttle.py` -- paces API requests across all runs on the same
   machine via a shared lock file, see
   [Running Several Scans at Once](#running-several-scans-at-once)
@@ -1118,6 +1132,17 @@ documented there keeps working.
   instead of where it's missing. A truncated last entry is also left
   out of the other medal rules, while an entry with an empty value
   still counts for them. Only the `medaillen` field is checked.
+* `medal_event_link_without_logo` only reports a `Wo=` value that is
+  exactly one link to a page whose title is a name with a logo in
+  `Vorlage:Medaillen Sommersport`, and only if the plain name shows the
+  same text as the link. Not reported, since there is no safe fix: a link
+  whose text would change (`[[Olympische Spiele|Olympische
+  Zwischenspiele]]` would become "Olympische Spiele"), a link to any other
+  page (also if only the letter case differs, as the names are
+  case-sensitive), a name the template shows without a logo either way, a
+  value without a link, and a link with anything next to it, such as a logo
+  added by hand or `{{MedaillenLand|...}}`. A few linked forms, such as
+  `[[Olympische Spiele]]`, are known to the template and fine.
 * `career_end_before_medal` compares `karriereende` with the most recent
   medal year regardless of the competition, so a medal from a masters/
   senior/veteran event won after the elite career ended triggers it as
@@ -1295,6 +1320,17 @@ cases was checked by rendering examples with the live template.
 cached articles (the first ones the API lists, not a random sample) in
 December 2026. No article is reported, so this rule is a safety net as
 well, covered by the tests only.
+
+**`medal_event_link_without_logo` (issue #31):** validated against the same
+1,473 cached articles (the first ones the API lists, not a random sample)
+in December 2026, with the live source of `Vorlage:Medaillen Sommersport`
+(556 names, 390 of them with a logo). 126 values in 85 articles are
+reported, most often links to the European (34) and World Championships
+(32). Another 28 values link a name with a logo, too, but aren't reported,
+since the text shown would change: mostly to the current name of a
+competition (`Junioreneuropameisterschaften` to
+"U20-Europameisterschaften"), sometimes to a wrong one
+(`DDR-Meisterschaften` to "Deutsche Meisterschaften").
 
 **`image_missing` (issue #38):** validated against the same 1,473 cached
 articles (the first ones the API lists, not a random sample) in December

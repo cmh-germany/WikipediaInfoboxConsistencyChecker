@@ -1,0 +1,19 @@
+<!-- Excerpt of Vorlage:Medaillen Sommersport, revision 272672251 (2026-12-01),
+captured 2026-12-24: most competitions and most medal arguments are left out. -->
+<onlyinclude><includeonly>{{medaillen|Wo={{#switch:{{{Wo|}}}
+| Olympische Sommerspiele
+| [[Olympische Sommerspiele]]
+| Olympische Spiele
+| [[Olympische Spiele]]
+| Olympia = <div style="background:#{{Standardfarbe|hintergrund|thumb}}; color:#202122; display:inline-block;">[[Datei:Olympic rings without rims.svg|30x15px|Olympische Ringe]]</div>&nbsp;[[Olympische Sommerspiele|Olympische Spiele]]
+| Commonwealth Games = <div style="background:#{{Standardfarbe|hintergrund|thumb}}; color:#202122; display:inline-block;">[[Datei:Commonwealth_Games_Federation_symbol_(2019-_Till_Date).svg|20px|Logo der Commonwealth Games Federation]]</div>&nbsp;[[Commonwealth Games]]
+| British Empire Games = [[Commonwealth Games|British Empire Games]]
+| Leichtathletik-Europameisterschaften
+| Leichtathletik-EM = <div style="background:#{{Standardfarbe|hintergrund|thumb}}; color:#202122; display:inline-block;">[[Datei:European Athletic Association Icon logo.svg|18px|Logo der EAA]]</div>&nbsp;[[Leichtathletik-Europameisterschaften|Europameisterschaften]]
+| Leichtathletik-Afrikameisterschaften = <div style="background:#{{Standardfarbe|hintergrund|thumb}}; color:#202122; display:inline-block;">[[Datei:Confédération Africaine d’Athlétisme (wordmark).svg|35px|Logo der CAA]]</div>&nbsp;[[Leichtathletik-Afrikameisterschaften|Afrikameisterschaften]]
+| Leichtathletik-Asienmeisterschaften = [[Leichtathletik-Asienmeisterschaften|Asienmeisterschaften]]
+| #default = {{{Wo}}}
+}}
+{{{Kopf|}}}|1={{{1|}}}|2={{{2|}}}|3={{{3|}}}}}</includeonly></onlyinclude>
+
+{{Dokumentation}}
