@@ -35,8 +35,9 @@ USER_AGENT = (
     f"consistency checker, no bot flag) python-requests/{requests.__version__}"
 )
 
-# Real page title on German Wikipedia -- do not translate.
+# Real page titles on German Wikipedia -- do not translate.
 TEMPLATE_NAME = "Vorlage:Infobox Leichtathlet"
+MEDAL_TEMPLATE_NAME = "Vorlage:Medaillen Sommersport"
 
 CACHE_FILE = os.path.join(os.path.dirname(__file__), "cache.json")
 
@@ -303,6 +304,25 @@ def templates_exist(session, template_titles):
             if page is not None and not page.get("invalid", False):
                 exists[title] = not page.get("missing", False)
     return exists
+
+
+def fetch_page_source(session: requests.Session, title: str) -> str | None:
+    """The current wikitext of a single page, given its canonical title;
+    None if the page doesn't exist. For a page the tool needs once per
+    run, such as a template's source: never cached, and without the
+    progress output of fetch_pages_content_and_categories."""
+    query = _api_query(
+        session,
+        {
+            "action": "query",
+            "titles": title,
+            "prop": "revisions",
+            "rvprop": "content",
+            "rvslots": "main",
+        },
+    )
+    revisions = query.get("pages", {}).get(title, {}).get("revisions")
+    return revisions[0]["slots"]["main"]["content"] if revisions else None
 
 
 def load_cache():
