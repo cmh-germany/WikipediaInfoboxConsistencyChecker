@@ -779,7 +779,7 @@ def check_implausible_age_at_death(ctx):
 
 def check_national_squad_before_birth(ctx):
     birth = date_range(parse_date(ctx.get("geburtstag")))
-    squad = date_range(parse_date(ctx.get("nationalkader")))
+    squad = _national_squad_start(ctx.get("nationalkader"))
     if not (birth and squad):
         return []
     if squad[1] < birth[0]:
