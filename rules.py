@@ -1299,31 +1299,54 @@ def check_nation_code(ctx):
     return findings
 
 
-def discipline_candidate(disziplin):
+def discipline_candidate(disziplin: str) -> str | None:
     """Returns disziplin itself if it's a bare, unlinked value worth an
-    existence check, else None. The template only auto-links
-    'disziplin' via {{#ifexist:{{{disziplin}}}|[[{{{disziplin}}}]]|
+    existence check, else None. A footnote after it is left out: no title
+    can contain one, so the API would reject the lookup as invalid. The
+    template only auto-links 'disziplin' via
+    {{#ifexist:{{{disziplin}}}|[[{{{disziplin}}}]]|
     {{{disziplin}}}}} when the value is a single bare title (no
     wikilink already in it) -- most articles with multiple disciplines
     already hand-write their own wikilinks (e.g.
     "[[100-Meter-Lauf|100 m]], [[200-Meter-Lauf|200 m]]"), for which
     this auto-link mechanism is irrelevant and shouldn't be checked."""
+    if title := text_before_footnote(disziplin):
+        return title
     if disziplin and "[[" not in disziplin:
         return disziplin
     return None
 
 
-def check_discipline_link(ctx):
+def check_discipline_link(ctx: Context) -> list[Finding]:
     """Flags a bare 'disziplin' value whose article doesn't exist. A
     lowercase first letter ("weitsprung") is fine, since Wikipedia
     ignores that letter's case and the lookup resolves it the same way.
     Any other case difference ("100-meter-Lauf") is a different, usually
     missing page and reported as unknown: unlike nation codes, there's
-    no single obvious correct spelling to suggest."""
-    disziplin = discipline_candidate(ctx.get("disziplin"))
-    if not disziplin or ctx.discipline_exists is None:
+    no single obvious correct spelling to suggest. An existing article
+    with a footnote after it isn't linked either, since the infobox looks
+    up the footnote as part of the title."""
+    disziplin = ctx.get("disziplin")
+    title = discipline_candidate(disziplin)
+    if not title or ctx.discipline_exists is None:
         return []
-    if ctx.discipline_exists.get(disziplin) is False:
+    exists = ctx.discipline_exists.get(title)
+    if exists and title != disziplin:
+        return [
+            Finding(
+                "discipline_link_unknown",
+                MEDIUM,
+                f"disziplin='{disziplin}' -- the article '{title}' exists, but the "
+                "footnote after it keeps the infobox from linking it: move the "
+                "footnote out of the field.",
+                params=["disziplin"],
+                note=(
+                    "The infobox looks up the whole field, footnote included, "
+                    "and will show it as plain unlinked text."
+                ),
+            )
+        ]
+    if exists is False:
         return [
             Finding(
                 "discipline_link_unknown",
