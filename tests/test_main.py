@@ -1973,7 +1973,7 @@ def _fake_api_query_template_existence(session, params, stop_when=None):
     """Stand-in for fetch._api_query answering an existence query like
     MediaWiki: the first letter after the namespace prefix is uppercased,
     listed in 'normalized', and pages are keyed by the normalized title.
-    Only _EXISTING_TEMPLATES exist."""
+    Only _EXISTING_TEMPLATES exist; a title with a footnote is invalid."""
     normalized = []
     pages: dict[str, dict[str, object]] = {}
     for title in params["titles"].split("|"):
@@ -1982,7 +1982,9 @@ def _fake_api_query_template_existence(session, params, stop_when=None):
         if canonical != title:
             normalized.append({"from": title, "to": canonical})
         pages[canonical] = {"title": canonical}
-        if canonical not in _EXISTING_TEMPLATES:
+        if "<" in canonical:
+            pages[canonical]["invalid"] = True
+        elif canonical not in _EXISTING_TEMPLATES:
             pages[canonical]["missing"] = True
     return {"normalized": normalized, "pages": pages}
 
@@ -2022,6 +2024,24 @@ def test_run_check_resolves_lowercase_nation_codes(
         assert "No findings." in out
     else:
         assert expected_id in out
+
+
+def test_run_check_looks_up_values_without_their_footnote(
+    monkeypatch, capsys, tmp_path
+):
+    monkeypatch.setattr(main.fetch, "_api_query", _fake_api_query_template_existence)
+    path = tmp_path / "draft.wikitext"
+    path.write_text(
+        "{{Infobox Leichtathlet|nation=GER<ref>DLV</ref>"
+        "|disziplin=Weitsprung<ref>DLV</ref>}}",
+        encoding="utf-8",
+    )
+
+    main.run_check(str(path), session=object())
+
+    out = capsys.readouterr().out
+    assert "'GER' is a valid code, but the footnote" in out
+    assert "the article 'Weitsprung' exists, but the footnote" in out
 
 
 @pytest.mark.parametrize("nation", ["{{lc:GER}}", "{{ucfirst:ger}}", "{{#if:x|GER}}"])

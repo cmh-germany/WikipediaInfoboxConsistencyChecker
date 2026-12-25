@@ -1889,3 +1889,30 @@ def test_image_file_titles(value, expected):
 )
 def test_image_file_titles_ignores_other_content(value):
     assert parse.image_file_titles(value) == []
+
+
+# ---------------------------------------------------------------------
+# text_before_footnote
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("a<ref>DLV, Stand 2019</ref>", "a"),
+        ("KEN <ref>DLV</ref>", "KEN"),
+        ('KEN<ref name="dlv" />', "KEN"),
+        ("z{{FN|1}}", "z"),
+        ("Weitsprung<ref>[[DLV]]</ref>{{FN|1}}", "Weitsprung"),
+        # No footnote.
+        ("KEN", None),
+        ("KEN (bis 2015)", None),
+        # Nothing but a footnote.
+        ("<ref>DLV</ref>", None),
+        # The footnote isn't the only thing around the text.
+        ("[[Kenia|KEN]]<ref>DLV</ref>", None),
+        ("KEN<ref>DLV</ref> (bis 2015)", None),
+    ],
+)
+def test_text_before_footnote(value, expected):
+    assert parse.text_before_footnote(value) == expected

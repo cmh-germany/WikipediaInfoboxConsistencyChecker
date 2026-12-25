@@ -112,6 +112,37 @@ def test_invalid_status_code_is_flagged():
     assert findings[0].note == "The infobox will likely display this raw text as-is."
 
 
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [
+        ("a<ref>DLV, Stand 2019</ref>", "a"),
+        ("z{{FN|1}}", "z"),
+        # Not valid without the footnote either, but the code is clear.
+        ("A<ref>DLV, Stand 2019</ref>", "a"),
+        ("aktiv<ref>DLV, Stand 2019</ref>", "a"),
+    ],
+)
+def test_status_with_footnote_names_the_footnote_and_the_code(status, code):
+    findings = check({"status": status})
+    assert finding_ids(findings) == {"invalid_status_code"}
+    finding = finding_by_id(findings, "invalid_status_code")
+    assert finding.severity == "very high"
+    assert finding.message == (
+        f"status='{status}' contains a footnote, which keeps the infobox from "
+        "recognizing the status: move the footnote out of the field and leave "
+        f"only the code '{code}'."
+    )
+    assert "footnote included" in finding.note
+
+
+def test_status_wrong_without_the_footnote_keeps_the_usual_message():
+    findings = check({"status": "x<ref>DLV, Stand 2019</ref>"})
+    assert finding_ids(findings) == {"invalid_status_code"}
+    finding = finding_by_id(findings, "invalid_status_code")
+    assert "is not a valid code" in finding.message
+    assert finding.note == "The infobox will likely display this raw text as-is."
+
+
 @pytest.mark.parametrize("code", sorted(rules.VALID_STATUS_CODES))
 def test_uppercase_status_code_is_flagged_with_lowercase_code(code):
     status = code.upper()
@@ -1670,11 +1701,41 @@ def test_nation_templates_in_footnotes_are_not_codes(nation):
     assert findings == []
 
 
-@pytest.mark.parametrize("nation", ["Kenia" + _NATION_CITATION, "KEN<ref>DLV</ref>"])
-def test_nation_plain_text_with_footnote_is_nonstandard(nation):
-    assert rules.nation_codes_to_check(nation) == []
-    findings = check({"nation": nation}, nation_exists={})
+def test_nation_code_with_footnote_names_the_footnote():
+    nation = "KEN<ref>DLV</ref>"
+    assert rules.nation_codes_to_check(nation) == ["KEN"]
+    findings = check({"nation": nation}, nation_exists={"Vorlage:KEN": True})
     assert finding_ids(findings) == {"nation_nonstandard_format"}
+    finding = finding_by_id(findings, "nation_nonstandard_format")
+    assert finding.severity == "low"
+    assert finding.message == (
+        "nation='KEN<ref>DLV</ref>' -- 'KEN' is a valid code, but the footnote "
+        "after it keeps the infobox from recognizing it: move the footnote out "
+        "of the field."
+    )
+    assert "footnote included" in finding.note
+
+
+@pytest.mark.parametrize(
+    ("nation", "nation_exists"),
+    [
+        ("Kenia" + _NATION_CITATION, {}),
+        ("[[Kenia|KEN]]<ref>DLV</ref>", {"Vorlage:KEN": True}),
+        ("KNE<ref>DLV</ref>", {"Vorlage:KNE": False}),
+        ("ken<ref>DLV</ref>", {"Vorlage:ken": False, "Vorlage:KEN": True}),
+        # Lookup skipped or without an answer: the code may be wrong.
+        ("KEN<ref>DLV</ref>", None),
+        ("KEN<ref>DLV</ref>", {}),
+    ],
+)
+def test_nation_not_known_to_be_valid_without_footnote_keeps_the_usual_message(
+    nation, nation_exists
+):
+    findings = check({"nation": nation}, nation_exists=nation_exists)
+    assert finding_ids(findings) == {"nation_nonstandard_format"}
+    finding = finding_by_id(findings, "nation_nonstandard_format")
+    assert "it's plain text or a wikilink" in finding.message
+    assert finding.note is None
 
 
 @pytest.mark.parametrize(
@@ -1719,6 +1780,49 @@ def test_discipline_lowercase_first_letter_is_looked_up_as_written():
     assert "discipline_link_unknown" not in finding_ids(findings)
     findings = check(params, discipline_exists={"weitsprung": False})
     assert "discipline_link_unknown" in finding_ids(findings)
+
+
+@pytest.mark.parametrize(
+    "disziplin",
+    ["Weitsprung<ref>DLV</ref>", "Weitsprung<ref>[[Deutscher Meister]] 2019</ref>"],
+)
+def test_discipline_with_footnote_names_the_footnote(disziplin):
+    assert rules.discipline_candidate(disziplin) == "Weitsprung"
+    findings = check({"disziplin": disziplin}, discipline_exists={"Weitsprung": True})
+    assert finding_ids(findings) == {"discipline_link_unknown"}
+    finding = finding_by_id(findings, "discipline_link_unknown")
+    assert finding.severity == "medium"
+    assert finding.message == (
+        f"disziplin='{disziplin}' -- the article 'Weitsprung' exists, but the "
+        "footnote after it keeps the infobox from linking it: move the footnote "
+        "out of the field."
+    )
+    assert "footnote included" in finding.note
+
+
+def test_discipline_unknown_without_the_footnote_keeps_the_usual_message():
+    findings = check(
+        {"disziplin": "Bogenschiessen<ref>DLV</ref>"},
+        discipline_exists={"Bogenschiessen": False},
+    )
+    finding = finding_by_id(findings, "discipline_link_unknown")
+    assert "does not match an existing article" in finding.message
+    assert finding.note == "Possibly a typo."
+
+
+@pytest.mark.parametrize(
+    ("disziplin", "discipline_exists"),
+    [
+        ("[[Weitsprung]]<ref>DLV</ref>", {"Weitsprung": True}),
+        # No answer from the lookup.
+        ("Weitsprung<ref>DLV</ref>", {}),
+        ("Weitsprung<ref>DLV</ref>", None),
+    ],
+)
+def test_discipline_with_footnote_linked_or_unchecked_no_finding(
+    disziplin, discipline_exists
+):
+    assert check({"disziplin": disziplin}, discipline_exists=discipline_exists) == []
 
 
 def test_discipline_already_wikilinked_real_bolt_skips_check(bolt_params):
