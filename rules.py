@@ -1129,20 +1129,32 @@ def _nation_template_names(nation: str) -> list[str]:
     return extract_template_names(text_without_refs(nation))
 
 
+def _footnoted_nation_code(nation: str) -> str | None:
+    """The bare code in a value like "KEN<ref>...</ref>", else None. The
+    infobox can't look it up because of the footnote, unlike
+    "{{KEN}}<ref>...</ref>", which renders fine."""
+    code = text_before_footnote(nation)
+    return code if code and _BARE_NATION_CODE_RE.match(code) else None
+
+
 def nation_codes_to_check(nation):
     """Returns the template-name candidates worth existence-checking for
     a raw 'nation' field value: extracted {{XXX}} calls (minus parser
     functions and magic words, and templates in footnotes, see
     _nation_template_names), or the value itself if it looks like a
-    bare ISO-3166-1-style code. Shared between check_nation_code and the
-    scan/check drivers, which need the same list to pre-fetch Vorlage:
-    existence via the API (see nation_template_titles)."""
+    bare ISO-3166-1-style code, without a footnote after it (which decides
+    whether the footnote is to blame, see check_nation_code). Shared
+    between check_nation_code and the scan/check drivers, which need the
+    same list to pre-fetch Vorlage: existence via the API (see
+    nation_template_titles)."""
     if not nation:
         return []
     if template_names := _nation_template_names(nation):
         return [name for name in template_names if not _is_parser_function(name)]
     if _BARE_NATION_CODE_RE.match(nation):
         return [nation]
+    if code := _footnoted_nation_code(nation):
+        return [code]
     return []
 
 
@@ -1199,7 +1211,10 @@ def check_nation_code(ctx):
     Template names are case-sensitive except for their first letter, so
     "{{ger}}" calls the nonexistent 'Vorlage:Ger'. A code that only
     exists in all-uppercase gets its own, more actionable finding naming
-    the correct spelling instead of nation_code_unknown."""
+    the correct spelling instead of nation_code_unknown.
+
+    A bare code with a footnote is plain text to the template. If the code
+    is known to exist, the finding names the footnote as the cause."""
     nation = ctx.get("nation")
     if not nation:
         return []
@@ -1209,7 +1224,28 @@ def check_nation_code(ctx):
         # Only parser functions/magic words ("{{lc:GER}}"): a {{...}}
         # call like any other, but nothing to look up.
         return []
-    if not codes or _is_lowercase_plain_text(nation, codes, ctx.nation_exists):
+    footnoted_code = _footnoted_nation_code(nation)
+    if footnoted_code and (ctx.nation_exists or {}).get(f"Vorlage:{footnoted_code}"):
+        return [
+            Finding(
+                "nation_nonstandard_format",
+                LOW,
+                f"nation='{nation}' -- '{footnoted_code}' is a valid code, but the "
+                "footnote after it keeps the infobox from recognizing it: move "
+                "the footnote out of the field.",
+                params=["nation"],
+                note=(
+                    "The infobox looks up the whole field, footnote included, "
+                    "and will likely display the raw code instead of a "
+                    "flag/country name."
+                ),
+            )
+        ]
+    if (
+        not codes
+        or footnoted_code
+        or _is_lowercase_plain_text(nation, codes, ctx.nation_exists)
+    ):
         return [
             Finding(
                 "nation_nonstandard_format",

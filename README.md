@@ -1083,8 +1083,11 @@ documented there keeps working.
   aren't looked up either, so a plain-text value with such a citation
   (`Kenia<ref>{{Internetquelle|...}}</ref>`) is a format deviation like
   any other. A bare code followed by a footnote (`KEN<ref>...</ref>`)
-  is still treated as plain text: the infobox looks up the whole value,
-  footnote included, so it most likely can't show a flag for it.
+  is a format deviation, too: the infobox looks up the whole value,
+  footnote included, so it can't show a flag for it. The message only
+  names the footnote as the cause if the code's template is known to
+  exist, so not if both `nation_code_unknown` and `nation_code_wrong_case`
+  are disabled, which skips that lookup.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look
