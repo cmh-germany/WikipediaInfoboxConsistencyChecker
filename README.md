@@ -733,6 +733,16 @@ lowercase codes and shows `A` instead of `aktiv` (unless a death date is
 given, which hides the status). An uppercase letter that isn't a code in
 lowercase either (`X`) is an `invalid_status_code`.
 
+The infobox looks up `status`, a bare `nation` code and an unlinked
+`disziplin` as a whole, so a footnote after the value (`a<ref>...</ref>`,
+`z{{FN|1}}`, `KEN<ref>...</ref>`, `Weitsprung<ref>...</ref>`) breaks the
+lookup although the value itself is right. These are reported under the
+field's usual rule (`invalid_status_code`, `nation_nonstandard_format`,
+`discipline_link_unknown`), but the message names the footnote as the cause
+and asks to move it out of the field. A value that is wrong without the
+footnote, too (`x<ref>...</ref>`), gets the usual message. A flag template
+with a footnote (`{{KEN}}<ref>...</ref>`) works and isn't reported.
+
 `height_comma_format` / `weight_comma_format` only look at the value
 itself: a comma inside a `<ref>` footnote (`185<ref>... abgerufen am 3.
 Mai 2019</ref>`, also a self-closing `<ref name="..." />`), a footnote
@@ -1083,8 +1093,11 @@ documented there keeps working.
   aren't looked up either, so a plain-text value with such a citation
   (`Kenia<ref>{{Internetquelle|...}}</ref>`) is a format deviation like
   any other. A bare code followed by a footnote (`KEN<ref>...</ref>`)
-  is still treated as plain text: the infobox looks up the whole value,
-  footnote included, so it most likely can't show a flag for it.
+  is a format deviation, too: the infobox looks up the whole value,
+  footnote included, so it can't show a flag for it. The message only
+  names the footnote as the cause if the code's template is known to
+  exist, so not if both `nation_code_unknown` and `nation_code_wrong_case`
+  are disabled, which skips that lookup.
 * The medal-year check reads the "Jahr Ort" argument of each
   `{{Medaillen Sommersport|...}}` call specifically (not the discipline text
   or link targets), to avoid picking up unrelated numbers that merely look
@@ -1214,7 +1227,11 @@ documented there keeps working.
   wikilinks, which the template doesn't touch. Like Wikipedia, it ignores
   the case of the first letter (`weitsprung` links to `Weitsprung`); any
   other case difference (`100-meter-Lauf`) is reported as
-  `discipline_link_unknown`, without a suggested spelling.
+  `discipline_link_unknown`, without a suggested spelling. A footnote
+  after the value is left out of the lookup and, if the article exists,
+  reported as the reason for the missing link.
+* The other status rules don't read a status with a footnote
+  (`v<ref>...</ref>`) as its code; only `invalid_status_code` explains it.
 * `image_missing` checks the `bild` field, given as a file name
   (`Foo.jpg`), with a namespace (`Datei:Foo.jpg`, also `File:`, `Bild:` or
   `Image:`) or as one or more image links (`[[Datei:Foo.jpg|240px]]`). Like
@@ -1334,6 +1351,13 @@ by the tests only.
 in December 2026. No article is reported, so this rule is a safety net,
 too, and is covered by the tests only. That `A` is shown as is was checked
 by rendering it with the live `Vorlage:Status Sportler`.
+
+**Footnotes in `status`, `nation` and `disziplin` (issue #156):** validated
+against 1,476 cached articles (the first ones the API lists, not a random
+sample) in December 2026. None has a footnote in one of these fields, and no
+finding changed, so this is covered by the tests only. That the footnote
+breaks the lookup was checked by rendering all three fields with the live
+template.
 
 **`infobox_braces_unbalanced` (issue #100):** validated against the same
 1,473 cached articles (the first ones the API lists, not a random sample)

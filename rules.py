@@ -35,6 +35,7 @@ from parse import (
     parse_date,
     parse_leading_date,
     plain_date_text,
+    text_before_footnote,
     text_without_refs,
     visible_text,
 )
@@ -304,7 +305,9 @@ def check_status_deceased_without_death_date(ctx: Context) -> list[Finding]:
 def check_invalid_status_code(ctx: Context) -> list[Finding]:
     """Flags a status that isn't one of the documented codes, with exactly
     one finding: a valid code in uppercase and a spelled-out word get their
-    own, more actionable rule instead of invalid_status_code."""
+    own, more actionable rule instead of invalid_status_code. A footnote
+    after any of these stays an invalid_status_code, but is named as the
+    cause."""
     status = ctx.get("status")
     if not status or status in VALID_STATUS_CODES:
         return []
@@ -338,6 +341,23 @@ def check_invalid_status_code(ctx: Context) -> list[Finding]:
                     "Renders correctly by coincidence (Vorlage:Status Sportler "
                     "falls back to displaying the raw value), but should be "
                     "normalized."
+                ),
+            )
+        ]
+    footnoted = (text_before_footnote(status) or "").lower()
+    code = STATUS_FULL_WORDS.get(footnoted, footnoted)
+    if code in VALID_STATUS_CODES:
+        return [
+            Finding(
+                "invalid_status_code",
+                VERY_HIGH,
+                f"status='{status}' contains a footnote, which keeps the infobox "
+                f"from recognizing the status: move the footnote out of the field "
+                f"and leave only the code '{code}'.",
+                params=["status"],
+                note=(
+                    "The infobox looks up the whole field, footnote included, "
+                    "and will likely display this raw text as-is."
                 ),
             )
         ]
@@ -1109,20 +1129,32 @@ def _nation_template_names(nation: str) -> list[str]:
     return extract_template_names(text_without_refs(nation))
 
 
+def _footnoted_nation_code(nation: str) -> str | None:
+    """The bare code in a value like "KEN<ref>...</ref>", else None. The
+    infobox can't look it up because of the footnote, unlike
+    "{{KEN}}<ref>...</ref>", which renders fine."""
+    code = text_before_footnote(nation)
+    return code if code and _BARE_NATION_CODE_RE.match(code) else None
+
+
 def nation_codes_to_check(nation):
     """Returns the template-name candidates worth existence-checking for
     a raw 'nation' field value: extracted {{XXX}} calls (minus parser
     functions and magic words, and templates in footnotes, see
     _nation_template_names), or the value itself if it looks like a
-    bare ISO-3166-1-style code. Shared between check_nation_code and the
-    scan/check drivers, which need the same list to pre-fetch Vorlage:
-    existence via the API (see nation_template_titles)."""
+    bare ISO-3166-1-style code, without a footnote after it (which decides
+    whether the footnote is to blame, see check_nation_code). Shared
+    between check_nation_code and the scan/check drivers, which need the
+    same list to pre-fetch Vorlage: existence via the API (see
+    nation_template_titles)."""
     if not nation:
         return []
     if template_names := _nation_template_names(nation):
         return [name for name in template_names if not _is_parser_function(name)]
     if _BARE_NATION_CODE_RE.match(nation):
         return [nation]
+    if code := _footnoted_nation_code(nation):
+        return [code]
     return []
 
 
@@ -1179,7 +1211,10 @@ def check_nation_code(ctx):
     Template names are case-sensitive except for their first letter, so
     "{{ger}}" calls the nonexistent 'Vorlage:Ger'. A code that only
     exists in all-uppercase gets its own, more actionable finding naming
-    the correct spelling instead of nation_code_unknown."""
+    the correct spelling instead of nation_code_unknown.
+
+    A bare code with a footnote is plain text to the template. If the code
+    is known to exist, the finding names the footnote as the cause."""
     nation = ctx.get("nation")
     if not nation:
         return []
@@ -1189,7 +1224,28 @@ def check_nation_code(ctx):
         # Only parser functions/magic words ("{{lc:GER}}"): a {{...}}
         # call like any other, but nothing to look up.
         return []
-    if not codes or _is_lowercase_plain_text(nation, codes, ctx.nation_exists):
+    footnoted_code = _footnoted_nation_code(nation)
+    if footnoted_code and (ctx.nation_exists or {}).get(f"Vorlage:{footnoted_code}"):
+        return [
+            Finding(
+                "nation_nonstandard_format",
+                LOW,
+                f"nation='{nation}' -- '{footnoted_code}' is a valid code, but the "
+                "footnote after it keeps the infobox from recognizing it: move "
+                "the footnote out of the field.",
+                params=["nation"],
+                note=(
+                    "The infobox looks up the whole field, footnote included, "
+                    "and will likely display the raw code instead of a "
+                    "flag/country name."
+                ),
+            )
+        ]
+    if (
+        not codes
+        or footnoted_code
+        or _is_lowercase_plain_text(nation, codes, ctx.nation_exists)
+    ):
         return [
             Finding(
                 "nation_nonstandard_format",
@@ -1243,31 +1299,54 @@ def check_nation_code(ctx):
     return findings
 
 
-def discipline_candidate(disziplin):
+def discipline_candidate(disziplin: str) -> str | None:
     """Returns disziplin itself if it's a bare, unlinked value worth an
-    existence check, else None. The template only auto-links
-    'disziplin' via {{#ifexist:{{{disziplin}}}|[[{{{disziplin}}}]]|
+    existence check, else None. A footnote after it is left out: no title
+    can contain one, so the API would reject the lookup as invalid. The
+    template only auto-links 'disziplin' via
+    {{#ifexist:{{{disziplin}}}|[[{{{disziplin}}}]]|
     {{{disziplin}}}}} when the value is a single bare title (no
     wikilink already in it) -- most articles with multiple disciplines
     already hand-write their own wikilinks (e.g.
     "[[100-Meter-Lauf|100 m]], [[200-Meter-Lauf|200 m]]"), for which
     this auto-link mechanism is irrelevant and shouldn't be checked."""
+    if title := text_before_footnote(disziplin):
+        return title
     if disziplin and "[[" not in disziplin:
         return disziplin
     return None
 
 
-def check_discipline_link(ctx):
+def check_discipline_link(ctx: Context) -> list[Finding]:
     """Flags a bare 'disziplin' value whose article doesn't exist. A
     lowercase first letter ("weitsprung") is fine, since Wikipedia
     ignores that letter's case and the lookup resolves it the same way.
     Any other case difference ("100-meter-Lauf") is a different, usually
     missing page and reported as unknown: unlike nation codes, there's
-    no single obvious correct spelling to suggest."""
-    disziplin = discipline_candidate(ctx.get("disziplin"))
-    if not disziplin or ctx.discipline_exists is None:
+    no single obvious correct spelling to suggest. An existing article
+    with a footnote after it isn't linked either, since the infobox looks
+    up the footnote as part of the title."""
+    disziplin = ctx.get("disziplin")
+    title = discipline_candidate(disziplin)
+    if not title or ctx.discipline_exists is None:
         return []
-    if ctx.discipline_exists.get(disziplin) is False:
+    exists = ctx.discipline_exists.get(title)
+    if exists and title != disziplin:
+        return [
+            Finding(
+                "discipline_link_unknown",
+                MEDIUM,
+                f"disziplin='{disziplin}' -- the article '{title}' exists, but the "
+                "footnote after it keeps the infobox from linking it: move the "
+                "footnote out of the field.",
+                params=["disziplin"],
+                note=(
+                    "The infobox looks up the whole field, footnote included, "
+                    "and will show it as plain unlinked text."
+                ),
+            )
+        ]
+    if exists is False:
         return [
             Finding(
                 "discipline_link_unknown",

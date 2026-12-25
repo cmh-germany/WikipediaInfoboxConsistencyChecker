@@ -684,6 +684,18 @@ def text_without_refs(value: Any) -> str:
     return visible_text(str(code))
 
 
+def text_before_footnote(value: str) -> str | None:
+    """The text a value starts with if only footnotes follow it
+    ("KEN<ref>DLV</ref>", "z{{FN|1}}"), else None. For fields the infobox
+    looks up as a whole, where such a footnote breaks the lookup.
+    text_without_refs alone would also turn "[[KEN]]<ref>...</ref>" into
+    "KEN", although the footnote isn't the only problem there."""
+    text = text_without_refs(value).strip()
+    if text and text != value and value.startswith(text):
+        return text
+    return None
+
+
 _LEICHTATHLETIK_PREFIX_RE = re.compile(r"(?i)leichtathletik[-\s]*")
 _WM_EM_RE = re.compile(r"\b(wm|em)\b")
 _WM_EM_EXPANSION = {"wm": "weltmeisterschaften", "em": "europameisterschaften"}
