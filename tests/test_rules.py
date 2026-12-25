@@ -1157,6 +1157,60 @@ def test_balanced_real_infobox_with_stray_braces_later_is_not_flagged(
 
 
 # ---------------------------------------------------------------------
+# more than one infobox
+# ---------------------------------------------------------------------
+
+_SECOND_INFOBOX = "{{Infobox Leichtathlet\n| kurzname = Jana Muster\n| status = x\n}}"
+
+
+@pytest.mark.parametrize("extra", [1, 2])
+def test_multiple_infoboxes_are_flagged_once(bolt_wikitext, extra):
+    article = bolt_wikitext + "\n'''Usain Bolt''' ist ein Sprinter.\n"
+    findings = _check_wikitext(article + extra * _SECOND_INFOBOX)
+    finding = finding_by_id(findings, "infobox_multiple")
+    assert finding.severity == "medium"
+    assert finding.params == []
+    assert finding.message == (
+        f"The article contains {extra + 1} Infobox Leichtathlet templates instead "
+        "of one."
+    )
+    # Everything else is as without the further infoboxes, whose invalid
+    # status isn't reported.
+    assert [f for f in findings if f is not finding] == _check_wikitext(article)
+
+
+@pytest.mark.parametrize(
+    "addition",
+    [
+        "",
+        f"<!-- {_SECOND_INFOBOX} -->",
+        f"<nowiki>{_SECOND_INFOBOX}</nowiki>",
+        "{{Infobox Fußballspieler\n| kurzname = Usain Bolt\n}}",
+    ],
+)
+def test_single_infobox_is_not_flagged_as_multiple(bolt_wikitext, addition):
+    findings = _check_wikitext(bolt_wikitext + "\n" + addition)
+    assert "infobox_multiple" not in finding_ids(findings)
+
+
+@pytest.mark.parametrize(
+    "wikitext",
+    [
+        # An extra "}}" ends the only infobox early.
+        "{{Infobox Leichtathlet\n| nation = {{GER}}}}\n| verein = SC Halle\n}}",
+        # The opening line is there twice, the first one never closed.
+        "{{Infobox Leichtathlet\n" + _SECOND_INFOBOX,
+        # The second infobox is never closed.
+        _SECOND_INFOBOX + "\n{{Infobox Leichtathlet\n| kurzname = Heike Muster\n",
+    ],
+)
+def test_broken_infobox_is_not_flagged_as_multiple(wikitext):
+    ids = finding_ids(_check_wikitext(wikitext))
+    assert "infobox_braces_unbalanced" in ids
+    assert "infobox_multiple" not in ids
+
+
+# ---------------------------------------------------------------------
 # parameter names
 # ---------------------------------------------------------------------
 
