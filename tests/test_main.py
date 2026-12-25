@@ -661,6 +661,55 @@ def test_check_ignores_unwritable_output_path(monkeypatch, tmp_path):
     assert len(check_calls) == 1
 
 
+@pytest.mark.parametrize(
+    ("extra_args", "flags"),
+    [
+        (["--output", ""], "--output"),
+        (["--output", " "], "--output"),
+        (["--no-cache", "--overwrite-cache"], "--no-cache, --overwrite-cache"),
+    ],
+)
+def test_check_only_warns_about_invalid_scan_only_flags(
+    monkeypatch, capsys, extra_args, flags
+):
+    # Arguments --scan rejects are ignored with --check, so they only
+    # get the usual warning instead of an error.
+    exit_code, check_calls, _ = _run_main_with_check_stub(monkeypatch, extra_args)
+    err = capsys.readouterr().err
+    assert exit_code == main.EXIT_OK
+    assert len(check_calls) == 1
+    assert f"Warning: ignoring {flags} (--scan only)" in err
+
+
+@pytest.mark.parametrize(
+    ("args", "messages"),
+    [
+        # e.g. an unset shell variable: --output "$REPORT"
+        (["--output", ""], ["--output:", "must not be empty"]),
+        (["--output", "   "], ["--output:", "must not be empty"]),
+        (
+            ["--no-cache", "--overwrite-cache"],
+            ["--no-cache", "--overwrite-cache", "only one of them"],
+        ),
+    ],
+)
+def test_scan_rejects_invalid_arguments_before_fetching(
+    monkeypatch, capsys, args, messages
+):
+    calls: list[dict] = []
+    monkeypatch.setattr(sys, "argv", ["main.py", "--scan", *args])
+    monkeypatch.setattr(main, "run_scan", _recording_stub(calls))
+
+    with pytest.raises(SystemExit) as exc_info:
+        main.main()
+
+    assert exc_info.value.code == main.EXIT_ERROR
+    err = capsys.readouterr().err
+    for message in messages:
+        assert message in err
+    assert calls == []
+
+
 def test_check_json_path_error_is_not_preceded_by_scan_only_warning(
     monkeypatch, capsys, tmp_path
 ):
@@ -675,14 +724,21 @@ def test_check_json_path_error_is_not_preceded_by_scan_only_warning(
     assert "Warning" not in err
 
 
-def test_scan_with_scan_only_flags_prints_no_warning(monkeypatch, capsys):
+# --no-cache and --overwrite-cache can't be combined, so leave out one.
+@pytest.mark.parametrize("left_out", ["--no-cache", "--overwrite-cache"])
+def test_scan_with_scan_only_flags_prints_no_warning(monkeypatch, capsys, left_out):
     monkeypatch.setattr(
         sys,
         "argv",
         [
             "main.py",
             "--scan",
-            *(arg for args in SCAN_ONLY_FLAG_ARGS.values() for arg in args),
+            *(
+                arg
+                for flag, args in SCAN_ONLY_FLAG_ARGS.items()
+                if flag != left_out
+                for arg in args
+            ),
         ],
     )
     monkeypatch.setattr(main, "run_scan", lambda **kw: 0)

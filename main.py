@@ -1,8 +1,8 @@
 """CLI for the Infobox template consistency checker.
 
 Two modes:
-  python main.py --scan [--limit N] [--output report.html] [--no-cache]
-                  [--overwrite-cache]
+  python main.py --scan [--limit N] [--output report.html]
+                  [--no-cache | --overwrite-cache]
       Scans all Wikipedia articles that embed the template and
       generates an HTML report.
 
@@ -201,6 +201,8 @@ def _check_output_path(path):
     permission on Windows, and the target could still change between
     this check and the actual write -- so the write itself (in
     run_scan) is still wrapped in a try/except as the final guard."""
+    if not path.strip():
+        return "the path must not be empty -- give a file name, e.g. report.html"
     if os.path.isdir(path):
         return f"'{path}' is a directory, not a file path"
     directory = os.path.dirname(os.path.abspath(path)) or "."
@@ -868,7 +870,8 @@ def main():
         "--no-cache",
         action="store_true",
         help="Ignore the local caches (cache.json and image_cache.json) and "
-        "reload everything (--scan only; --check never uses the caches)",
+        "reload everything, without updating them. Can't be combined with "
+        "--overwrite-cache (--scan only; --check never uses the caches)",
     )
     parser.add_argument(
         "--overwrite-cache",
@@ -878,7 +881,7 @@ def main():
         "already present, and check every image again instead of trusting "
         "image_cache.json. Use this to refresh outdated cached data -- the "
         "tool suggests it automatically once the cache is 30+ days old "
-        "(--scan only)",
+        "(--scan only; can't be combined with --no-cache)",
     )
     parser.add_argument(
         "--open",
@@ -949,6 +952,13 @@ def main():
         parser.error("--check TARGET must not be empty")
 
     scan = not args.check
+    if scan and args.no_cache and args.overwrite_cache:
+        parser.error(
+            "--no-cache and --overwrite-cache can't be used together -- "
+            "--no-cache neither reads nor updates the caches, while "
+            "--overwrite-cache fetches everything fresh and saves it to the "
+            "caches; use only one of them"
+        )
     output = args.output if args.output is not None else DEFAULT_REPORT_PATH
     if scan and (output_error := _check_output_path(output)):
         parser.error(f"--output: {output_error}")
