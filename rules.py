@@ -35,6 +35,7 @@ from parse import (
     parse_date,
     parse_leading_date,
     plain_date_text,
+    text_before_footnote,
     text_without_refs,
     visible_text,
 )
@@ -304,7 +305,9 @@ def check_status_deceased_without_death_date(ctx: Context) -> list[Finding]:
 def check_invalid_status_code(ctx: Context) -> list[Finding]:
     """Flags a status that isn't one of the documented codes, with exactly
     one finding: a valid code in uppercase and a spelled-out word get their
-    own, more actionable rule instead of invalid_status_code."""
+    own, more actionable rule instead of invalid_status_code. A footnote
+    after any of these stays an invalid_status_code, but is named as the
+    cause."""
     status = ctx.get("status")
     if not status or status in VALID_STATUS_CODES:
         return []
@@ -338,6 +341,23 @@ def check_invalid_status_code(ctx: Context) -> list[Finding]:
                     "Renders correctly by coincidence (Vorlage:Status Sportler "
                     "falls back to displaying the raw value), but should be "
                     "normalized."
+                ),
+            )
+        ]
+    footnoted = (text_before_footnote(status) or "").lower()
+    code = STATUS_FULL_WORDS.get(footnoted, footnoted)
+    if code in VALID_STATUS_CODES:
+        return [
+            Finding(
+                "invalid_status_code",
+                VERY_HIGH,
+                f"status='{status}' contains a footnote, which keeps the infobox "
+                f"from recognizing the status: move the footnote out of the field "
+                f"and leave only the code '{code}'.",
+                params=["status"],
+                note=(
+                    "The infobox looks up the whole field, footnote included, "
+                    "and will likely display this raw text as-is."
                 ),
             )
         ]
