@@ -112,6 +112,58 @@ def test_invalid_status_code_is_flagged():
     assert findings[0].note == "The infobox will likely display this raw text as-is."
 
 
+@pytest.mark.parametrize("code", sorted(rules.VALID_STATUS_CODES))
+def test_uppercase_status_code_is_flagged_with_lowercase_code(code):
+    status = code.upper()
+    # 'v' without a death date would be a finding of its own.
+    params = {"status": status} | ({"sterbedatum": "2020-01-01"} if code == "v" else {})
+    findings = check(params)
+    # Exactly one finding: not invalid_status_code as well.
+    assert [f.rule_id for f in findings] == ["status_code_wrong_case"]
+    finding = findings[0]
+    assert finding.severity == "high"
+    assert finding.params == ["status"]
+    assert f"change '{status}' to '{code}'" in finding.message
+
+
+@pytest.mark.parametrize("code", sorted(rules.VALID_STATUS_CODES))
+def test_lowercase_status_code_is_not_flagged(code):
+    params = {"status": code} | ({"sterbedatum": "2020-01-01"} if code == "v" else {})
+    assert check(params) == []
+
+
+@pytest.mark.parametrize(
+    ("status", "rule_id"),
+    [
+        # Not a code in lowercase either, so there's no code to suggest.
+        ("X", "invalid_status_code"),
+        ("x", "invalid_status_code"),
+        # Spelled-out words keep their own rule in any letter case.
+        ("Aktiv", "status_code_spelled_out"),
+        ("AKTIV", "status_code_spelled_out"),
+    ],
+)
+def test_other_wrong_status_is_not_flagged_as_wrong_case(status, rule_id):
+    assert finding_ids(check({"status": status})) == {rule_id}
+
+
+@pytest.mark.parametrize(
+    ("params", "rule_id"),
+    [
+        ({"status": "A", "karriereende": "2020-01-01"}, "career_end_despite_active"),
+        ({"status": "P", "karriereende": "2020-01-01"}, "career_end_despite_paused"),
+        ({"status": "A", "update": "2015-01-01"}, "update_outdated"),
+        (
+            {"status": "Z", "sterbedatum": "2020-01-01"},
+            "death_date_with_non_deceased_status",
+        ),
+        ({"status": "V"}, "status_deceased_without_death_date"),
+    ],
+)
+def test_uppercase_status_code_is_still_read_by_other_status_rules(params, rule_id):
+    assert finding_ids(check(params)) == {"status_code_wrong_case", rule_id}
+
+
 def test_valid_single_letter_status_real_bolt_no_finding(bolt_params):
     findings = check(bolt_params)
     assert "invalid_status_code" not in finding_ids(findings)
