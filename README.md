@@ -687,6 +687,7 @@ flagged:
 | `national_squad_in_future` | high | National squad start in the future |
 | `date_impossible` | high | Date that doesn't exist in the calendar |
 | `status_deceased_without_death_date` | high | Deceased status without a death date |
+| `status_code_wrong_case` | high | Status code in the wrong letter case |
 | `deceased_but_living_person_category` | high | Deceased but still in the living-people category |
 | `career_end_despite_active` | high | Career end given despite active status |
 | `career_end_before_national_squad` | high | Career end before national squad start |
@@ -725,7 +726,12 @@ The status rules read a spelled-out status (`aktiv`, `gesperrt`, `nicht
 aktiv`, `pausierend`, `unbekannt`, `verstorben`, `zurückgetreten`, in
 any capitalization) exactly like its single-letter code, so e.g.
 `status=verstorben` without a death date is still reported; the spelling
-itself is flagged separately as `status_code_spelled_out`.
+itself is flagged separately as `status_code_spelled_out`. The same goes
+for a code in uppercase: `status=A` is read as `a` by the other rules, and
+reported as `status_code_wrong_case`, because the infobox only knows the
+lowercase codes and shows `A` instead of `aktiv` (unless a death date is
+given, which hides the status). An uppercase letter that isn't a code in
+lowercase either (`X`) is an `invalid_status_code`.
 
 `height_comma_format` / `weight_comma_format` only look at the value
 itself: a comma inside a `<ref>` footnote (`185<ref>... abgerufen am 3.
@@ -1322,6 +1328,12 @@ a random sample) in December 2026. No article is reported: every
 parameter with a value has a known name in the right letter case. The
 rules are therefore a safety net, mainly for new drafts, and are covered
 by the tests only.
+
+**`status_code_wrong_case` (issue #160):** validated against
+1,476 cached articles (the first ones the API lists, not a random sample)
+in December 2026. No article is reported, so this rule is a safety net,
+too, and is covered by the tests only. That `A` is shown as is was checked
+by rendering it with the live `Vorlage:Status Sportler`.
 
 **`infobox_braces_unbalanced` (issue #100):** validated against the same
 1,473 cached articles (the first ones the API lists, not a random sample)
