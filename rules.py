@@ -75,6 +75,7 @@ RULE_TITLES = {
     "status_deceased_without_death_date": "Deceased status without a death date",
     "status_code_spelled_out": "Status code spelled out instead of abbreviated",
     "invalid_status_code": "Invalid status code",
+    "status_code_wrong_case": "Status code in the wrong letter case",
     "deceased_but_living_person_category": (
         "Deceased but still in the living-people category"
     ),
@@ -259,8 +260,8 @@ def _status_code(ctx: Context) -> str:
     """The status as a lower-case single-letter code, with spelled-out
     German words ("verstorben", ...) mapped to their code. Every rule
     reading the status goes through this, so none misses a status just
-    because it's written out (check_invalid_status_code still flags the
-    spelling itself)."""
+    because it's written out or in the wrong letter case
+    (check_invalid_status_code still flags the spelling itself)."""
     status = ctx.get("status").lower()
     return STATUS_FULL_WORDS.get(status, status)
 
@@ -299,13 +300,30 @@ def check_status_deceased_without_death_date(ctx: Context) -> list[Finding]:
     return []
 
 
-def check_invalid_status_code(ctx):
+def check_invalid_status_code(ctx: Context) -> list[Finding]:
+    """Flags a status that isn't one of the documented codes, with exactly
+    one finding: a valid code in uppercase and a spelled-out word get their
+    own, more actionable rule instead of invalid_status_code."""
     status = ctx.get("status")
-    if not status:
+    if not status or status in VALID_STATUS_CODES:
         return []
     normalized = status.lower()
     if normalized in VALID_STATUS_CODES:
-        return []
+        return [
+            Finding(
+                "status_code_wrong_case",
+                HIGH,
+                f"status='{status}' is in the wrong letter case: change "
+                f"'{status}' to '{normalized}'.",
+                params=["status"],
+                note=(
+                    "Vorlage:Status Sportler only knows the lowercase codes, "
+                    f"so the infobox will likely display '{status}' as-is "
+                    "instead of the status (unless a death date is given, "
+                    "which hides the status)."
+                ),
+            )
+        ]
     if normalized in STATUS_FULL_WORDS:
         return [
             Finding(
@@ -1646,7 +1664,11 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         {"status_deceased_without_death_date"}
     ),
     check_invalid_status_code: frozenset(
-        {"status_code_spelled_out", "invalid_status_code"}
+        {
+            "status_code_spelled_out",
+            "invalid_status_code",
+            "status_code_wrong_case",
+        }
     ),
     check_deceased_but_living_person_category: frozenset(
         {"deceased_but_living_person_category"}
