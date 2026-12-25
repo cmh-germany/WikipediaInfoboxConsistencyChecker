@@ -812,6 +812,52 @@ def test_national_squad_plausible_real_mihambo_no_finding(mihambo_params):
 
 
 @pytest.mark.parametrize(
+    ("geburtstag", "nationalkader", "rule_id"),
+    [
+        # The date in the note alone would be implausibly young.
+        (
+            "2005",
+            "1999 (ab 1. Januar 2013 für Deutschland)",
+            "national_squad_before_birth",
+        ),
+        ("4. Mai 2005", "2002 {{SVN}}", "national_squad_before_birth"),
+        ("1960", "1955–1972", "national_squad_before_birth"),
+        # The date in the note alone would be plausible.
+        (
+            "2005",
+            "2010 (ab 1. Januar 2024 für Deutschland)",
+            "national_squad_implausibly_young",
+        ),
+        ("4. Mai 1995", "2002 {{SVN}}", "national_squad_implausibly_young"),
+        ("1948", "1955–1972", "national_squad_implausibly_young"),
+    ],
+)
+def test_national_squad_age_rules_read_only_the_leading_date(
+    geburtstag, nationalkader, rule_id
+):
+    params = {"geburtstag": geburtstag, "nationalkader": nationalkader}
+    assert finding_ids(check(params)) == {rule_id}
+
+
+@pytest.mark.parametrize(
+    ("geburtstag", "nationalkader"),
+    [
+        # Only the date in the note would be implausibly young or before
+        # the birth.
+        ("1990", "2012 (Jugendkader ab 1. Januar 1999)"),
+        ("1990", "2012 (Verband gegründet am 1. Mai 1950)"),
+        ("4. Mai 1980", "2002 {{SVN}}"),
+        ("1935", "1955–1972"),
+    ],
+)
+def test_national_squad_plausible_with_trailing_context_no_finding(
+    geburtstag, nationalkader
+):
+    params = {"geburtstag": geburtstag, "nationalkader": nationalkader}
+    assert finding_ids(check(params)) == set()
+
+
+@pytest.mark.parametrize(
     ("nationalkader", "karriereende"),
     [
         ("2010", "2008"),
