@@ -469,7 +469,7 @@ Each finding has:
 | `message` | What's wrong, as in the console and report |
 | `note` | Extra context (the report's Note column), or `null` |
 | `article`, `article_url` | Where the finding is (for a local draft: its file name, and `article_url` is `null`). The URL is percent-encoded, so e.g. `?`, `%`, `&` and umlauts appear as `%3F`, `%25`, `%26` and `%C3%A4` |
-| `params` | The infobox field(s) the finding is about (empty for `infobox_braces_unbalanced`) |
+| `params` | The infobox field(s) the finding is about (empty for `infobox_braces_unbalanced` and `infobox_multiple`) |
 | `fingerprint` | The value `suppressions.json` uses to [suppress exactly this finding](#suppressing-false-positives) while its fields are unchanged |
 | `suppression` | `null`, or (in `suppressed_findings`) `reason` and `scope` (`finding`, `article` or `rule`) of the matching suppression |
 
@@ -560,8 +560,9 @@ page with unsaved changes.
 long as the infobox fields it is about keep their current values. If
 someone edits one of them (e.g. corrects the `sterbedatum`), the finding
 comes back, so you can check whether it's still a false positive. (An
-`infobox_braces_unbalanced` finding isn't about particular fields; it
-stays suppressed while the wikitext it quotes is unchanged.) Each
+`infobox_braces_unbalanced` or `infobox_multiple` finding isn't about
+particular fields; it stays suppressed while the wikitext it quotes or the
+number of infoboxes is unchanged.) Each
 entry is one of three kinds:
 
 | Entry contains | Suppresses |
@@ -703,6 +704,7 @@ flagged:
 | `medal_link_year_mismatch` | medium | Medal link leads to a different year |
 | `medal_entry_incomplete` | medium | Incomplete medal entry |
 | `discipline_link_unknown` | medium | Unknown discipline link |
+| `infobox_multiple` | medium | More than one infobox in the article |
 | `parameter_unknown` | medium | Unknown parameter name |
 | `parameter_duplicated` | medium | Parameter set more than once |
 | `death_date_with_non_deceased_status` | low | Death date given despite non-deceased status |
@@ -747,6 +749,11 @@ If this rule is disabled or suppressed as a whole, a never-closed infobox
 doesn't count as clean: `--check` says it can't be checked and ends with
 exit code `2`, and `--scan` leaves the article out and names it in a
 warning.
+
+`infobox_multiple` reports an article with more than one `{{Infobox
+Leichtathlet}}`, e.g. a leftover from copying or merging. There is one
+finding per article, however many infoboxes it has. Infoboxes inside an
+HTML comment or `<nowiki>` and other infobox templates don't count.
 
 `parameter_unknown` and `parameter_wrong_case` report parameters the
 infobox silently ignores: a name it doesn't know (`medallien`, with a "Did
@@ -1038,6 +1045,10 @@ documented there keeps working.
   Wikipedia's list of pages embedding the template, which an article with
   a never-closed infobox usually drops out of, so that case mostly shows
   up when checking a draft with `--check`.
+* Only the first `{{Infobox Leichtathlet}}` of an article is checked. An
+  article with several is reported as `infobox_multiple`, but errors in the
+  further ones aren't. If any of them is never closed, only
+  `infobox_braces_unbalanced` is reported until that is fixed.
 * `nationalkader` is rendered as "seit <value>", so only the date or year
   at its very start is read as the squad start; trailing context is
   ignored (`2002 {{SVN}}`, the end year of `1955–1972`, the date in
@@ -1317,6 +1328,11 @@ by the tests only.
 in December 2026. No article is reported, so this rule is a safety net,
 too, and is covered by the tests only. What Wikipedia shows in the two
 cases was checked by rendering examples with the live template.
+
+**`infobox_multiple` (issue #101):** validated against the 1,476
+articles cached by then (the first ones the API lists, not a random
+sample) in December 2026. Each has exactly one infobox, so no article is
+reported: this rule is a safety net as well, covered by the tests only.
 
 **`parameter_duplicated` (issue #102):** validated against the same 1,473
 cached articles (the first ones the API lists, not a random sample) in

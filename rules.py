@@ -101,6 +101,7 @@ RULE_TITLES = {
     "height_implausible": "Implausible height",
     "weight_implausible": "Implausible weight",
     "infobox_braces_unbalanced": "Unbalanced braces in the infobox",
+    "infobox_multiple": "More than one infobox in the article",
     "parameter_unknown": "Unknown parameter name",
     "parameter_wrong_case": "Parameter name in the wrong letter case",
     "parameter_duplicated": "Parameter set more than once",
@@ -891,6 +892,25 @@ def check_infobox_braces(ctx: Context) -> list[Finding]:
     return [Finding("infobox_braces_unbalanced", VERY_HIGH, message, note=note)]
 
 
+def check_multiple_infoboxes(ctx: Context) -> list[Finding]:
+    """Flags a page with more than one Infobox Leichtathlet, once however
+    many there are. If one of them is never closed, parse.Infobox has no
+    calls at all, so only check_infobox_braces reports the page. The
+    finding names no parameters: its suppression depends on the number of
+    infoboxes in the message instead."""
+    if ctx.infobox is None or (count := len(ctx.infobox.calls)) < 2:
+        return []
+    return [
+        Finding(
+            "infobox_multiple",
+            MEDIUM,
+            f"The article contains {count} Infobox Leichtathlet templates instead "
+            "of one.",
+            note="All other rules only check the first one.",
+        )
+    ]
+
+
 # The 24 parameters in the TemplateData of Vorlage:Infobox Leichtathlet
 # (December 2026), in its exact letter case, plus "ß": the template reads
 # that one too (a display switch for Swiss articles), but TemplateData
@@ -1670,6 +1690,7 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         for kind in ("comma_format", "not_numeric", "implausible")
     ),
     check_infobox_braces: frozenset({"infobox_braces_unbalanced"}),
+    check_multiple_infoboxes: frozenset({"infobox_multiple"}),
     check_parameter_names: frozenset({"parameter_unknown", "parameter_wrong_case"}),
     check_duplicated_parameters: frozenset({"parameter_duplicated"}),
     check_nation_code: frozenset(

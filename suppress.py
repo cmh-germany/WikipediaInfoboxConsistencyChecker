@@ -65,8 +65,8 @@ def fingerprint(finding: Finding, params: dict[str, str]) -> str:
     since fields like `medaillen` hold a whole medal table. Values that
     aren't in `params` count too if the finding has them as extra_values
     (left out otherwise, so existing suppressions keep matching). A finding
-    without params (infobox_braces_unbalanced) falls back to its
-    message."""
+    without params (infobox_braces_unbalanced, infobox_multiple) falls
+    back to its message."""
     if finding.params:
         values = [
             [name, params.get(name, "").strip()] for name in sorted(finding.params)
