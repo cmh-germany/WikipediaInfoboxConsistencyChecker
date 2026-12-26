@@ -427,40 +427,44 @@ def test_version_flag_does_not_require_scan_or_check(monkeypatch):
 # ---------------------------------------------------------------------
 
 
-def test_scan_and_check_both_missing_is_an_error(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["main.py"])
-    with pytest.raises(SystemExit):
+def _assert_usage_error(monkeypatch, *args: str) -> None:
+    """Asserts that main() rejects `args` with exit code 2 before it
+    starts a scan or a check."""
+    calls: list[dict] = []
+    stub = _recording_stub(calls)
+    monkeypatch.setattr(sys, "argv", ["main.py", *args])
+    monkeypatch.setattr(main, "run_scan", stub)
+    monkeypatch.setattr(main, "run_check", lambda target, **kw: stub(**kw))
+    with pytest.raises(SystemExit) as exc_info:
         main.main()
+    assert exc_info.value.code == main.EXIT_ERROR
+    assert calls == []
+
+
+def test_scan_and_check_both_missing_is_an_error(monkeypatch):
+    _assert_usage_error(monkeypatch)
 
 
 def test_scan_and_check_both_given_is_an_error(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["main.py", "--scan", "--check", "Usain Bolt"])
-    with pytest.raises(SystemExit):
-        main.main()
+    _assert_usage_error(monkeypatch, "--scan", "--check", "Usain Bolt")
 
 
 def test_limit_must_be_an_integer(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["main.py", "--scan", "--limit", "not-a-number"])
-    with pytest.raises(SystemExit):
-        main.main()
+    _assert_usage_error(monkeypatch, "--scan", "--limit", "not-a-number")
 
 
 def test_limit_rejects_negative_value(monkeypatch):
     # argparse parses "-5" as a value fine (no option string looks
     # like a negative number) -- this must still be rejected, since a
     # negative eilimit would otherwise reach the MediaWiki API.
-    monkeypatch.setattr(sys, "argv", ["main.py", "--scan", "--limit", "-5"])
-    with pytest.raises(SystemExit):
-        main.main()
+    _assert_usage_error(monkeypatch, "--scan", "--limit", "-5")
 
 
 def test_limit_rejects_zero(monkeypatch):
     # 0 is falsy in Python -- fetch.list_pages_using_template treats a
     # falsy limit as "unlimited", so silently accepting 0 here would
     # mean "--limit 0" scans everything instead of nothing.
-    monkeypatch.setattr(sys, "argv", ["main.py", "--scan", "--limit", "0"])
-    with pytest.raises(SystemExit):
-        main.main()
+    _assert_usage_error(monkeypatch, "--scan", "--limit", "0")
 
 
 def test_limit_accepts_positive_value(monkeypatch):
@@ -475,18 +479,11 @@ def test_check_rejects_empty_target(monkeypatch):
     # args.check == "" is falsy but not None -- without an explicit
     # check, `if args.check:` in main() would misread this as "--scan
     # was chosen" and silently run a full scan instead of erroring.
-    monkeypatch.setattr(sys, "argv", ["main.py", "--check", ""])
-    calls: list[dict] = []
-    monkeypatch.setattr(main, "run_scan", _recording_stub(calls))
-    with pytest.raises(SystemExit):
-        main.main()
-    assert calls == []
+    _assert_usage_error(monkeypatch, "--check", "")
 
 
 def test_check_rejects_whitespace_only_target(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["main.py", "--check", "   "])
-    with pytest.raises(SystemExit):
-        main.main()
+    _assert_usage_error(monkeypatch, "--check", "   ")
 
 
 def test_scan_invokes_run_scan_with_defaults(monkeypatch):
