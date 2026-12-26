@@ -277,18 +277,7 @@ def test_cache_status_note_when_cache_disabled():
 # ---------------------------------------------------------------------
 
 
-def _mock_no_untracked_entries(monkeypatch):
-    """Most of these tests are only exercising the days-based branch of
-    _warn_if_cache_stale, so the untracked-entries check (see
-    test_warn_if_cache_stale_warns_about_untracked_entries below) is
-    mocked out of the way -- otherwise it would fall through to the
-    real fetch.cache_has_untracked_entries(), reading whatever
-    cache.json happens to exist on this machine."""
-    monkeypatch.setattr(main.fetch, "cache_has_untracked_entries", lambda: False)
-
-
 def test_warn_if_cache_stale_warns_when_cache_old(monkeypatch, capsys):
-    _mock_no_untracked_entries(monkeypatch)
     monkeypatch.setattr(main.fetch, "cache_age_days", lambda: 45)
     main._warn_if_cache_stale(use_cache=True, overwrite_cache=False)
     err = capsys.readouterr().err
@@ -298,14 +287,12 @@ def test_warn_if_cache_stale_warns_when_cache_old(monkeypatch, capsys):
 
 
 def test_warn_if_cache_stale_silent_when_cache_fresh(monkeypatch, capsys):
-    _mock_no_untracked_entries(monkeypatch)
     monkeypatch.setattr(main.fetch, "cache_age_days", lambda: 5)
     main._warn_if_cache_stale(use_cache=True, overwrite_cache=False)
     assert capsys.readouterr().err == ""
 
 
 def test_warn_if_cache_stale_silent_when_no_cache_file_yet(monkeypatch, capsys):
-    _mock_no_untracked_entries(monkeypatch)
     monkeypatch.setattr(main.fetch, "cache_age_days", lambda: None)
     main._warn_if_cache_stale(use_cache=True, overwrite_cache=False)
     assert capsys.readouterr().err == ""

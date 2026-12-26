@@ -29,6 +29,16 @@ def isolated_throttle_lock_file(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def cache_file(tmp_path, monkeypatch):
+    """Points fetch.CACHE_FILE at a throwaway path for every test, so
+    the suite never reads or writes the real cache.json. It lives next
+    to fetch.py, so isolated_working_directory doesn't cover it."""
+    path = tmp_path / "cache.json"
+    monkeypatch.setattr(fetch, "CACHE_FILE", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def image_cache_file(tmp_path, monkeypatch):
     """Points fetch.IMAGE_CACHE_FILE at a throwaway path for every test,
     so the suite never reads or writes the real image_cache.json."""

@@ -24,15 +24,6 @@ import fetch
 import version
 
 
-@pytest.fixture
-def cache_file(tmp_path, monkeypatch):
-    """Points fetch.CACHE_FILE at a throwaway path for the duration of
-    the test, so tests don't touch the real cache.json."""
-    path = os.path.join(tmp_path, "cache.json")
-    monkeypatch.setattr(fetch, "CACHE_FILE", path)
-    return path
-
-
 def test_session_user_agent_carries_contact_url():
     # Without contact info Wikimedia rate-limits the tool to 10
     # requests/minute (issue #126), so the URL must reach every request.
@@ -70,7 +61,7 @@ def test_load_cache_recovers_from_corrupted_json(cache_file, capsys):
 
 def test_save_cache_does_not_leave_temp_files_behind(cache_file):
     fetch.save_cache({"a": 1})
-    leftovers = glob.glob(cache_file + ".*.tmp")
+    leftovers = glob.glob(f"{cache_file}.*.tmp")
     assert leftovers == []
 
 
