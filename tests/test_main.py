@@ -6,9 +6,9 @@ URL, local wikitext file), and the exit codes --fail-on produces
 out of scope here -- these tests are about the CLI surface, not the
 scan business logic.
 
-run_check/run_scan themselves make real network calls via fetch.py, so
-every test here either fully mocks fetch/report, or (for --scan)
-replaces run_scan itself, to keep the suite network-free."""
+run_check/run_scan make network calls via fetch.py, so a test here either
+runs them against conftest.py's fake_wikipedia or replaces them. A few
+fake fetch._api_query instead, to include how fetch.py reads the answer."""
 
 import json
 import os
@@ -332,8 +332,9 @@ def test_warn_if_cache_stale_warns_about_untracked_entries(monkeypatch, capsys):
     assert "--overwrite-cache" in err
 
 
-def test_run_scan_prints_stale_cache_warning(monkeypatch, capsys, tmp_path):
-    _stub_empty_scan(monkeypatch)
+def test_run_scan_prints_stale_cache_warning(
+    monkeypatch, fake_wikipedia, capsys, tmp_path
+):
     monkeypatch.setattr(main.fetch, "cache_age_days", lambda: 31)
 
     result = main.run_scan(output=str(tmp_path / "report.html"))
@@ -342,8 +343,9 @@ def test_run_scan_prints_stale_cache_warning(monkeypatch, capsys, tmp_path):
     assert "31 days old" in capsys.readouterr().err
 
 
-def test_run_scan_overwrite_cache_skips_stale_warning(monkeypatch, capsys, tmp_path):
-    _stub_empty_scan(monkeypatch)
+def test_run_scan_overwrite_cache_skips_stale_warning(
+    monkeypatch, fake_wikipedia, capsys, tmp_path
+):
     monkeypatch.setattr(main.fetch, "cache_age_days", lambda: 90)
 
     result = main.run_scan(output=str(tmp_path / "report.html"), overwrite_cache=True)
@@ -352,11 +354,12 @@ def test_run_scan_overwrite_cache_skips_stale_warning(monkeypatch, capsys, tmp_p
     assert capsys.readouterr().err == ""
 
 
-def test_run_scan_prints_untracked_cache_entries_warning(monkeypatch, capsys, tmp_path):
+def test_run_scan_prints_untracked_cache_entries_warning(
+    monkeypatch, fake_wikipedia, capsys, tmp_path
+):
     # e.g. a cache.json left over from before per-entry fetch timestamps
     # existed (see issue #20 discussion) -- must warn even though
     # cache_age_days() alone would find nothing to report.
-    _stub_empty_scan(monkeypatch)
     monkeypatch.setattr(main.fetch, "cache_has_untracked_entries", lambda: True)
 
     result = main.run_scan(output=str(tmp_path / "report.html"))
@@ -365,20 +368,24 @@ def test_run_scan_prints_untracked_cache_entries_warning(monkeypatch, capsys, tm
     assert "older version" in capsys.readouterr().err
 
 
-def test_run_scan_passes_overwrite_cache_to_fetch(monkeypatch, tmp_path):
-    _stub_empty_scan(monkeypatch)
-    seen: dict[str, bool] = {}
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_all_with_cache",
-        lambda session, titles, use_cache=True, overwrite_cache=False: (
-            seen.update(overwrite_cache=overwrite_cache) or {}
-        ),
-    )
+@pytest.mark.parametrize(
+    ("cache_args", "requests_of_second_scan"),
+    [
+        ({}, []),
+        ({"use_cache": False}, [["Retired Athlete"]]),
+        ({"overwrite_cache": True}, [["Retired Athlete"]]),
+    ],
+)
+def test_run_scan_passes_cache_flags_to_article_fetch(
+    fake_wikipedia, tmp_path, cache_args, requests_of_second_scan
+):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
+    output = str(tmp_path / "report.html")
 
-    main.run_scan(output=str(tmp_path / "report.html"), overwrite_cache=True)
+    main.run_scan(output=output)
+    main.run_scan(output=output, **cache_args)
 
-    assert seen["overwrite_cache"] is True
+    assert fake_wikipedia.article_requests[1:] == requests_of_second_scan
 
 
 # ---------------------------------------------------------------------
@@ -748,17 +755,9 @@ def test_scan_without_output_still_defaults_to_report_html(monkeypatch):
 # ---------------------------------------------------------------------
 
 
-def _stub_everything_exists(monkeypatch) -> None:
-    """Answers the existence lookups a real article triggers (its nation
-    template, its image) without the network."""
-    for lookup in ("templates_exist", "files_exist"):
-        monkeypatch.setattr(
-            main.fetch, lookup, lambda session, titles: dict.fromkeys(titles, True)
-        )
-
-
-def test_run_check_local_wikitext_file(monkeypatch, capsys):
-    _stub_everything_exists(monkeypatch)
+def test_run_check_local_wikitext_file(fake_wikipedia, capsys):
+    fake_wikipedia.existing_pages = {"Vorlage:JAM"}
+    fake_wikipedia.existing_files = {"Datei:Usain Bolt smiling Berlin 2009.JPG"}
     path = os.path.join(FIXTURES_DIR, "usain_bolt.wikitext")
 
     result = main.run_check(path)
@@ -769,8 +768,7 @@ def test_run_check_local_wikitext_file(monkeypatch, capsys):
     assert "No findings." in out
 
 
-def test_run_check_prints_current_action_message(monkeypatch, capsys):
-    _stub_everything_exists(monkeypatch)
+def test_run_check_prints_current_action_message(fake_wikipedia, capsys):
     path = os.path.join(FIXTURES_DIR, "usain_bolt.wikitext")
 
     main.run_check(path)
@@ -779,56 +777,41 @@ def test_run_check_prints_current_action_message(monkeypatch, capsys):
     assert f"Checking '{path}' ..." in out
 
 
-def test_run_check_resolves_article_url_to_title_before_fetching(monkeypatch):
-    seen = {}
-
-    def fake_fetch(session, titles):
-        seen["titles"] = titles
-        return {}
-
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(main.fetch, "fetch_pages_content_and_categories", fake_fetch)
-
+def test_run_check_resolves_article_url_to_title_before_fetching(fake_wikipedia):
     main.run_check("https://de.wikipedia.org/wiki/Usain_Bolt")
 
-    assert seen["titles"] == ["Usain Bolt"]
+    assert fake_wikipedia.article_requests == [["Usain Bolt"]]
 
 
-def test_run_check_resolves_percent_encoded_url_before_fetching(monkeypatch):
+def test_run_check_resolves_percent_encoded_url_before_fetching(fake_wikipedia):
     # Regression test for issue #84.
-    seen = {}
-
-    def fake_fetch(session, titles):
-        seen["titles"] = titles
-        return {}
-
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(main.fetch, "fetch_pages_content_and_categories", fake_fetch)
-
     main.run_check("https://de.wikipedia.org/wiki/J%C3%BCrgen_Schult#Erfolge")
 
-    assert seen["titles"] == ["Jürgen Schult"]
+    assert fake_wikipedia.article_requests == [["Jürgen Schult"]]
 
 
-def _fake_api_query_normalizing_usain_bolt(session, params, stop_when=None):
-    """Stand-in for fetch._api_query that answers like MediaWiki does
-    for a non-canonical spelling: the page comes back under its
-    normalized title "Usain Bolt", with a 'normalized' (from -> to)
-    entry for the requested title."""
-    with open(
-        os.path.join(FIXTURES_DIR, "usain_bolt.wikitext"), encoding="utf-8"
-    ) as fh:
-        wikitext = fh.read()
-    requested = params["titles"]
-    normalized = []
-    if requested != "Usain Bolt":
-        normalized.append({"fromencoded": False, "from": requested, "to": "Usain Bolt"})
-    page = {
-        "title": "Usain Bolt",
-        "revisions": [{"slots": {"main": {"content": wikitext}}}],
-        "categories": [],
-    }
-    return {"normalized": normalized, "pages": {"Usain Bolt": page}}
+def _use_api_normalizing_to(monkeypatch, title: str, wikitext: str) -> None:
+    """Fakes fetch._api_query like MediaWiki answering a request for any
+    spelling of `title`: the page comes back under its real title, with a
+    'normalized' (from -> to) entry if the spelling differed. The
+    templates and files looked up afterwards all exist."""
+
+    def fake_api_query(session, params, stop_when=None):
+        requested = params["titles"]
+        if "revisions" not in params.get("prop", ""):
+            pages = {t: {"title": t, "imageinfo": [{}]} for t in requested.split("|")}
+            return {"pages": pages}
+        normalized = []
+        if requested != title:
+            normalized.append({"from": requested, "to": title})
+        page = {
+            "title": title,
+            "revisions": [{"slots": {"main": {"content": wikitext}}}],
+            "categories": [],
+        }
+        return {"normalized": normalized, "pages": {title: page}}
+
+    monkeypatch.setattr(main.fetch, "_api_query", fake_api_query)
 
 
 @pytest.mark.parametrize(
@@ -840,15 +823,13 @@ def _fake_api_query_normalizing_usain_bolt(session, params, stop_when=None):
         "https://de.wikipedia.org/wiki/_Usain_Bolt_",
     ],
 )
-def test_run_check_finds_article_under_normalized_title(monkeypatch, capsys, target):
+def test_run_check_finds_article_under_normalized_title(
+    monkeypatch, capsys, bolt_wikitext, target
+):
     # Regression test for issue #110: MediaWiki uppercases the first
     # letter and trims underscores, so the fetch result must still be
     # found under the title the user typed.
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch, "_api_query", _fake_api_query_normalizing_usain_bolt
-    )
-    _stub_everything_exists(monkeypatch)
+    _use_api_normalizing_to(monkeypatch, "Usain Bolt", bolt_wikitext)
 
     result = main.run_check(target)
 
@@ -859,15 +840,10 @@ def test_run_check_finds_article_under_normalized_title(monkeypatch, capsys, tar
 
 
 def test_run_check_escapes_control_characters_from_decoded_url_title(
-    monkeypatch, capsys
+    fake_wikipedia, capsys
 ):
     # A percent-encoded ESC/BEL must not reach the terminal raw once the
     # title is decoded -- it could rewrite the terminal's title bar.
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch, "fetch_pages_content_and_categories", lambda session, titles: {}
-    )
-
     result = main.run_check("https://de.wikipedia.org/wiki/%1B%5D0;pwned%07")
 
     assert result == main.EXIT_ERROR
@@ -879,17 +855,13 @@ def test_run_check_escapes_control_characters_from_decoded_url_title(
     assert "not found" in captured.out
 
 
-def test_run_check_no_infobox_message_escapes_control_characters(monkeypatch, capsys):
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_pages_content_and_categories",
-        lambda session, titles: {
-            titles[0]: {"wikitext": "No infobox here.", "categories": []}
-        },
-    )
+def test_run_check_no_infobox_message_escapes_control_characters(
+    fake_wikipedia, capsys
+):
+    title = "Bad\x1b]0;pwned\x07Title"
+    fake_wikipedia.articles = {title: "No infobox here."}
 
-    result = main.run_check("Bad\x1b]0;pwned\x07Title")
+    result = main.run_check(title)
 
     assert result == main.EXIT_ERROR
     out = capsys.readouterr().out
@@ -898,44 +870,29 @@ def test_run_check_no_infobox_message_escapes_control_characters(monkeypatch, ca
     assert "No Infobox Leichtathlet embedding found" in out
 
 
-def test_run_check_foreign_url_returns_2_without_fetching(monkeypatch, capsys):
-    def fail_fetch(session, titles):
-        raise AssertionError("must not fetch a foreign URL's title")
-
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(main.fetch, "fetch_pages_content_and_categories", fail_fetch)
-
+def test_run_check_foreign_url_returns_2_without_fetching(fake_wikipedia, capsys):
     result = main.run_check("https://en.wikipedia.org/wiki/Usain_Bolt")
 
     assert result == main.EXIT_ERROR
     out = capsys.readouterr().out
     assert "is not a German Wikipedia address" in out
     assert "en.wikipedia.org" in out
+    assert fake_wikipedia.article_requests == []
 
 
-def test_run_check_article_not_found_returns_2_and_prints_message(monkeypatch, capsys):
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_pages_content_and_categories",
-        lambda session, titles: {},
-    )
-
+def test_run_check_article_not_found_returns_2_and_prints_message(
+    fake_wikipedia, capsys
+):
     result = main.run_check("Nonexistent Article XYZ")
 
     assert result == main.EXIT_ERROR
     assert "not found" in capsys.readouterr().out
 
 
-def test_run_check_no_infobox_found_returns_2_and_prints_message(monkeypatch, capsys):
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_pages_content_and_categories",
-        lambda session, titles: {
-            titles[0]: {"wikitext": "no infobox here", "categories": []}
-        },
-    )
+def test_run_check_no_infobox_found_returns_2_and_prints_message(
+    fake_wikipedia, capsys
+):
+    fake_wikipedia.articles = {"Some Random Article": "no infobox here"}
 
     result = main.run_check("Some Random Article")
 
@@ -1016,21 +973,8 @@ def test_scan_accepts_output_path_in_existing_writable_directory(monkeypatch, tm
 
 
 def test_run_scan_report_write_failure_returns_2_instead_of_crashing(
-    monkeypatch, capsys
+    monkeypatch, fake_wikipedia, capsys
 ):
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch, "list_pages_using_template", lambda session, limit=None: []
-    )
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_all_with_cache",
-        lambda session, titles, use_cache=True, overwrite_cache=False: {},
-    )
-    monkeypatch.setattr(main.fetch, "templates_exist", lambda session, titles: {})
-    monkeypatch.setattr(main.fetch, "cache_age_days", lambda: None)
-    monkeypatch.setattr(main.fetch, "cache_has_untracked_entries", lambda: False)
-
     def raise_permission_error(*args, **kwargs):
         raise PermissionError(13, "Permission denied")
 
@@ -1042,34 +986,8 @@ def test_run_scan_report_write_failure_returns_2_instead_of_crashing(
     assert "Could not write report" in capsys.readouterr().out
 
 
-def test_run_scan_prints_severity_summary(monkeypatch, capsys, tmp_path):
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch,
-        "list_pages_using_template",
-        lambda session, limit=None: ["Retired Athlete"],
-    )
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_all_with_cache",
-        lambda session, titles, use_cache=True, overwrite_cache=False: {
-            "Retired Athlete": {
-                # status='a' (active) with a career end given -- a
-                # "high" severity contradiction
-                # (career_end_despite_active). The last update is
-                # also more than 5 years old, which triggers a "low"
-                # severity update_outdated finding.
-                "wikitext": (
-                    "{{Infobox Leichtathlet|status=a|karriereende=2020-01-01"
-                    "|update=2015-01-01}}"
-                ),
-                "categories": [],
-            }
-        },
-    )
-    monkeypatch.setattr(main.fetch, "templates_exist", lambda session, titles: {})
-    monkeypatch.setattr(main.fetch, "cache_age_days", lambda: None)
-    monkeypatch.setattr(main.fetch, "cache_has_untracked_entries", lambda: False)
+def test_run_scan_prints_severity_summary(fake_wikipedia, capsys, tmp_path):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
 
     result = main.run_scan(output=str(tmp_path / "report.html"))
 
@@ -1083,46 +1001,21 @@ def test_run_scan_prints_severity_summary(monkeypatch, capsys, tmp_path):
 # ---------------------------------------------------------------------
 
 
-def _stub_empty_scan(monkeypatch):
-    """Mocks fetch.py so run_scan completes instantly against an empty
-    article list, for tests that only care about console output.
-    Includes cache_age_days/cache_has_untracked_entries so tests don't
-    fall through to the real implementations -- which would read this
-    machine's actual cache.json (if any) instead of being isolated."""
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch, "list_pages_using_template", lambda session, limit=None: []
-    )
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_all_with_cache",
-        lambda session, titles, use_cache=True, overwrite_cache=False: {},
-    )
-    monkeypatch.setattr(main.fetch, "templates_exist", lambda session, titles: {})
-    monkeypatch.setattr(main.fetch, "cache_age_days", lambda: None)
-    monkeypatch.setattr(main.fetch, "cache_has_untracked_entries", lambda: False)
-
-
-def test_run_scan_no_cache_hint_when_cache_disabled(monkeypatch, capsys, tmp_path):
-    _stub_empty_scan(monkeypatch)
-
+def test_run_scan_no_cache_hint_when_cache_disabled(fake_wikipedia, capsys, tmp_path):
     result = main.run_scan(output=str(tmp_path / "report.html"), use_cache=False)
 
     assert result == 0
     assert "from cache where possible" not in capsys.readouterr().out
 
 
-def test_run_scan_shows_cache_hint_when_cache_enabled(monkeypatch, capsys, tmp_path):
-    _stub_empty_scan(monkeypatch)
-
+def test_run_scan_shows_cache_hint_when_cache_enabled(fake_wikipedia, capsys, tmp_path):
     result = main.run_scan(output=str(tmp_path / "report.html"), use_cache=True)
 
     assert result == 0
     assert "from cache where possible" in capsys.readouterr().out
 
 
-def test_run_scan_prints_writing_report_message(monkeypatch, capsys, tmp_path):
-    _stub_empty_scan(monkeypatch)
+def test_run_scan_prints_writing_report_message(fake_wikipedia, capsys, tmp_path):
     output = tmp_path / "report.html"
 
     result = main.run_scan(output=str(output))
@@ -1134,9 +1027,8 @@ def test_run_scan_prints_writing_report_message(monkeypatch, capsys, tmp_path):
 
 
 def test_run_scan_open_prints_opening_and_opened_messages(
-    monkeypatch, capsys, tmp_path
+    monkeypatch, fake_wikipedia, capsys, tmp_path
 ):
-    _stub_empty_scan(monkeypatch)
     opened_urls: list[str] = []
     monkeypatch.setattr(main.webbrowser, "open", opened_urls.append)
     output = tmp_path / "report.html"
@@ -1151,9 +1043,8 @@ def test_run_scan_open_prints_opening_and_opened_messages(
 
 
 def test_run_scan_no_open_messages_or_browser_call_when_open_output_false(
-    monkeypatch, capsys, tmp_path
+    monkeypatch, fake_wikipedia, capsys, tmp_path
 ):
-    _stub_empty_scan(monkeypatch)
     opened_urls: list[str] = []
     monkeypatch.setattr(main.webbrowser, "open", opened_urls.append)
 
@@ -1167,12 +1058,11 @@ def test_run_scan_no_open_messages_or_browser_call_when_open_output_false(
 
 
 def test_run_scan_done_line_ends_with_newline_before_next_output(
-    monkeypatch, capsys, tmp_path
+    monkeypatch, fake_wikipedia, capsys, tmp_path
 ):
     # The "Done." line must be its own line, cleanly separated from
     # whatever prints next (here: the --open messages) rather than
     # running together on one line.
-    _stub_empty_scan(monkeypatch)
     monkeypatch.setattr(main.webbrowser, "open", lambda url: True)
 
     result = main.run_scan(output=str(tmp_path / "report.html"), open_output=True)
@@ -1200,25 +1090,7 @@ def test_run_scan_done_line_ends_with_newline_before_next_output(
 _HIGH_AND_LOW_WIKITEXT = (
     "{{Infobox Leichtathlet|status=a|karriereende=2020-01-01|update=2015-01-01}}"
 )
-
-
-def _stub_scan_with_high_and_low_findings(monkeypatch):
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch,
-        "list_pages_using_template",
-        lambda session, limit=None: ["Retired Athlete"],
-    )
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_all_with_cache",
-        lambda session, titles, use_cache=True, overwrite_cache=False: {
-            "Retired Athlete": {"wikitext": _HIGH_AND_LOW_WIKITEXT, "categories": []}
-        },
-    )
-    monkeypatch.setattr(main.fetch, "templates_exist", lambda session, titles: {})
-    monkeypatch.setattr(main.fetch, "cache_age_days", lambda: None)
-    monkeypatch.setattr(main.fetch, "cache_has_untracked_entries", lambda: False)
+_RETIRED_ATHLETE = {"Retired Athlete": _HIGH_AND_LOW_WIKITEXT}
 
 
 @pytest.mark.parametrize(
@@ -1342,14 +1214,13 @@ def test_run_check_fails_on_any_finding_by_default(tmp_path):
     assert main.run_check(str(path)) == main.EXIT_FINDINGS
 
 
-def test_run_scan_fails_on_any_finding_by_default(monkeypatch, tmp_path):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+def test_run_scan_fails_on_any_finding_by_default(fake_wikipedia, tmp_path):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     result = main.run_scan(output=str(tmp_path / "report.html"))
     assert result == main.EXIT_FINDINGS
 
 
-def test_run_scan_without_findings_exits_0_by_default(monkeypatch, tmp_path):
-    _stub_empty_scan(monkeypatch)
+def test_run_scan_without_findings_exits_0_by_default(fake_wikipedia, tmp_path):
     result = main.run_scan(output=str(tmp_path / "report.html"))
     assert result == main.EXIT_OK
 
@@ -1396,9 +1267,9 @@ def test_run_check_only_low_findings_hidden_by_fail_on_exits_0(tmp_path, capsys)
 
 
 def test_run_scan_fail_on_hides_findings_in_report_and_summary(
-    monkeypatch, capsys, tmp_path
+    fake_wikipedia, capsys, tmp_path
 ):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     output = tmp_path / "report.html"
 
     main.run_scan(
@@ -1416,8 +1287,10 @@ def test_run_scan_fail_on_hides_findings_in_report_and_summary(
     ("fail_on", "expected"),
     [(None, 0), ("medium", 1), ("very high", 0)],
 )
-def test_run_scan_exit_code_respects_fail_on(monkeypatch, tmp_path, fail_on, expected):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+def test_run_scan_exit_code_respects_fail_on(
+    fake_wikipedia, tmp_path, fail_on, expected
+):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     result = main.run_scan(
         output=str(tmp_path / "report.html"),
         finding_filter=main.rules.FindingFilter(fail_on=fail_on),
@@ -1425,9 +1298,11 @@ def test_run_scan_exit_code_respects_fail_on(monkeypatch, tmp_path, fail_on, exp
     assert result == expected
 
 
-def test_run_scan_fail_on_still_writes_and_opens_report(monkeypatch, tmp_path):
+def test_run_scan_fail_on_still_writes_and_opens_report(
+    monkeypatch, fake_wikipedia, tmp_path
+):
     # The non-zero exit must not cost CI users the report itself.
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     opened_urls: list[str] = []
     monkeypatch.setattr(main.webbrowser, "open", opened_urls.append)
     output = tmp_path / "report.html"
@@ -1444,9 +1319,9 @@ def test_run_scan_fail_on_still_writes_and_opens_report(monkeypatch, tmp_path):
 
 
 def test_run_scan_report_write_failure_still_returns_2_with_fail_on(
-    monkeypatch, capsys
+    monkeypatch, fake_wikipedia, capsys
 ):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+    fake_wikipedia.articles = _RETIRED_ATHLETE
 
     def raise_permission_error(*args, **kwargs):
         raise PermissionError(13, "Permission denied")
@@ -1621,8 +1496,8 @@ def test_run_check_disabled_rule_combined_with_fail_on(tmp_path, capsys):
     assert "No findings." in capsys.readouterr().out
 
 
-def test_run_scan_disabled_rule_is_left_out_of_report(monkeypatch, capsys, tmp_path):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+def test_run_scan_disabled_rule_is_left_out_of_report(fake_wikipedia, capsys, tmp_path):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     output = tmp_path / "report.html"
     finding_filter = main.rules.FindingFilter(
         disabled_rules=frozenset({"career_end_despite_active"})
@@ -1647,17 +1522,6 @@ _NATION_AND_DISCIPLINE_WIKITEXT = (
 )
 
 
-def _record_template_lookups(monkeypatch) -> list[list[str]]:
-    lookups: list[list[str]] = []
-
-    def _templates_exist(session, titles):
-        lookups.append(list(titles))
-        return dict.fromkeys(titles, False)
-
-    monkeypatch.setattr(main.fetch, "templates_exist", _templates_exist)
-    return lookups
-
-
 @pytest.mark.parametrize(
     ("disabled", "expected_lookups"),
     [
@@ -1678,41 +1542,33 @@ def _record_template_lookups(monkeypatch) -> list[list[str]]:
     ],
 )
 def test_run_check_skips_lookups_for_disabled_rules(
-    monkeypatch, tmp_path, disabled, expected_lookups
+    fake_wikipedia, tmp_path, disabled, expected_lookups
 ):
-    lookups = _record_template_lookups(monkeypatch)
     path = tmp_path / "draft.wikitext"
     path.write_text(_NATION_AND_DISCIPLINE_WIKITEXT, encoding="utf-8")
     finding_filter = main.rules.FindingFilter(disabled_rules=frozenset(disabled))
 
     main.run_check(str(path), finding_filter=finding_filter)
 
-    assert lookups == expected_lookups
+    assert fake_wikipedia.page_lookups == expected_lookups
 
 
-def test_run_scan_skips_lookups_for_disabled_rules(monkeypatch, capsys, tmp_path):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_all_with_cache",
-        lambda session, titles, use_cache=True, overwrite_cache=False: {
-            "Athlete": {"wikitext": _NATION_AND_DISCIPLINE_WIKITEXT, "categories": []}
-        },
-    )
-    lookups = _record_template_lookups(monkeypatch)
+def test_run_scan_skips_lookups_for_disabled_rules(fake_wikipedia, capsys, tmp_path):
+    fake_wikipedia.articles = {"Athlete": _NATION_AND_DISCIPLINE_WIKITEXT}
     finding_filter = main.rules.FindingFilter(
         disabled_rules=frozenset({"nation_code_unknown", "nation_code_wrong_case"})
     )
 
     main.run_scan(output=str(tmp_path / "report.html"), finding_filter=finding_filter)
 
-    assert lookups == [["Blitzlauf"]]
+    assert fake_wikipedia.page_lookups == [["Blitzlauf"]]
     out = capsys.readouterr().out
     assert "distinct nation codes" not in out
     assert "distinct bare discipline links" in out
 
 
 _LINKED_EVENT_RULE = "medal_event_link_without_logo"
+_MEDAL_TEMPLATE = "Vorlage:Medaillen Sommersport"
 # The status also gives a finding that needs no lookup.
 _LINKED_EVENT_WIKITEXT = (
     "{{Infobox Leichtathlet|status=aktiv|medaillen="
@@ -1721,23 +1577,8 @@ _LINKED_EVENT_WIKITEXT = (
 )
 
 
-def _record_source_requests(monkeypatch, answer) -> list[str]:
-    """Makes fetch.fetch_page_source answer with `answer` (raised if it is
-    an exception) and records the titles asked for."""
-    requested: list[str] = []
-
-    def _fetch_page_source(session, title):
-        requested.append(title)
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
-
-    monkeypatch.setattr(main.fetch, "fetch_page_source", _fetch_page_source)
-    return requested
-
-
 def _rule_ids_in_mode(
-    monkeypatch, tmp_path, mode, wikitext=_LINKED_EVENT_WIKITEXT, disabled=()
+    fake_wikipedia, tmp_path, mode, wikitext=_LINKED_EVENT_WIKITEXT, disabled=()
 ) -> list[str]:
     """The sorted rule IDs found in a draft (--check), or in two articles
     with the same wikitext (--scan)."""
@@ -1750,15 +1591,7 @@ def _rule_ids_in_mode(
             str(draft), finding_filter=finding_filter, json_output=json_output
         )
     else:
-        _stub_scan_with_high_and_low_findings(monkeypatch)
-        monkeypatch.setattr(
-            main.fetch,
-            "fetch_all_with_cache",
-            lambda session, titles, use_cache=True, overwrite_cache=False: {
-                title: {"wikitext": wikitext, "categories": []}
-                for title in ("Athlete A", "Athlete B")
-            },
-        )
+        fake_wikipedia.articles = {"Athlete A": wikitext, "Athlete B": wikitext}
         result = main.run_scan(
             output=str(tmp_path / "report.html"),
             finding_filter=finding_filter,
@@ -1771,26 +1604,26 @@ def _rule_ids_in_mode(
 
 @pytest.mark.parametrize(("mode", "articles"), [("check", 1), ("scan", 2)])
 def test_linked_medal_event_found_with_one_request(
-    monkeypatch, tmp_path, capsys, medal_template_source, mode, articles
+    fake_wikipedia, tmp_path, capsys, medal_template_source, mode, articles
 ):
-    requested = _record_source_requests(monkeypatch, medal_template_source)
+    fake_wikipedia.page_sources = {_MEDAL_TEMPLATE: medal_template_source}
 
-    rule_ids = _rule_ids_in_mode(monkeypatch, tmp_path, mode)
+    rule_ids = _rule_ids_in_mode(fake_wikipedia, tmp_path, mode)
 
     assert (
         rule_ids
         == [_LINKED_EVENT_RULE] * articles + ["status_code_spelled_out"] * articles
     )
-    assert requested == ["Vorlage:Medaillen Sommersport"]
+    assert fake_wikipedia.source_requests == [_MEDAL_TEMPLATE]
     assert "Warning" not in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("mode", ["check", "scan"])
 @pytest.mark.parametrize("reason", ["disabled", "suppressed", "no linked name"])
 def test_medal_template_not_requested_if_not_needed(
-    monkeypatch, tmp_path, medal_template_source, mode, reason
+    fake_wikipedia, tmp_path, medal_template_source, mode, reason
 ):
-    requested = _record_source_requests(monkeypatch, medal_template_source)
+    fake_wikipedia.page_sources = {_MEDAL_TEMPLATE: medal_template_source}
     wikitext = _LINKED_EVENT_WIKITEXT
     if reason == "suppressed":
         _write_suppressions({"rule_id": _LINKED_EVENT_RULE})
@@ -1801,10 +1634,10 @@ def test_medal_template_not_requested_if_not_needed(
         )
     disabled = {_LINKED_EVENT_RULE} if reason == "disabled" else ()
 
-    rule_ids = _rule_ids_in_mode(monkeypatch, tmp_path, mode, wikitext, disabled)
+    rule_ids = _rule_ids_in_mode(fake_wikipedia, tmp_path, mode, wikitext, disabled)
 
     assert set(rule_ids) == {"status_code_spelled_out"}
-    assert requested == []
+    assert fake_wikipedia.source_requests == []
 
 
 @pytest.mark.parametrize("mode", ["check", "scan"])
@@ -1818,11 +1651,11 @@ def test_medal_template_not_requested_if_not_needed(
     ],
 )
 def test_unreadable_medal_template_only_skips_its_rule(
-    monkeypatch, tmp_path, capsys, mode, answer, problem
+    fake_wikipedia, tmp_path, capsys, mode, answer, problem
 ):
-    _record_source_requests(monkeypatch, answer)
+    fake_wikipedia.page_sources = {_MEDAL_TEMPLATE: answer}
 
-    rule_ids = _rule_ids_in_mode(monkeypatch, tmp_path, mode)
+    rule_ids = _rule_ids_in_mode(fake_wikipedia, tmp_path, mode)
 
     assert set(rule_ids) == {"status_code_spelled_out"}
     warning = f"Warning: Vorlage:Medaillen Sommersport {problem} -- skipping the rule"
@@ -1838,35 +1671,23 @@ _IMAGE_PAGES = {
 }
 
 
-def _stub_image_scan(monkeypatch) -> list[list[str]]:
-    """Stubs a scan of _IMAGE_PAGES where only 'Datei:Fehlt.jpg' doesn't
-    exist. Returns the list of file lookups made, each as sorted titles."""
-    _stub_scan_with_high_and_low_findings(monkeypatch)
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_all_with_cache",
-        lambda session, titles, use_cache=True, overwrite_cache=False: {
-            title: {"wikitext": wikitext, "categories": []}
-            for title, wikitext in _IMAGE_PAGES.items()
-        },
-    )
-    lookups: list[list[str]] = []
-
-    def files_exist(session, titles):
-        lookups.append(sorted(titles))
-        return {title: title != "Datei:Fehlt.jpg" for title in titles}
-
-    monkeypatch.setattr(main.fetch, "files_exist", files_exist)
-    return lookups
+@pytest.fixture
+def image_wikipedia(fake_wikipedia):
+    """Holds _IMAGE_PAGES; of their images, only 'Datei:Fehlt.jpg' doesn't
+    exist."""
+    fake_wikipedia.articles = _IMAGE_PAGES
+    fake_wikipedia.existing_files = {"Datei:Rick Mitchell.jpg"}
+    return fake_wikipedia
 
 
-def test_run_scan_reports_missing_image(monkeypatch, capsys, tmp_path):
-    lookups = _stub_image_scan(monkeypatch)
+def test_run_scan_reports_missing_image(image_wikipedia, capsys, tmp_path):
     report_path = tmp_path / "report.html"
 
     assert main.run_scan(output=str(report_path)) == main.EXIT_FINDINGS
 
-    assert lookups == [["Datei:Fehlt.jpg", "Datei:Rick Mitchell.jpg"]]
+    assert image_wikipedia.file_lookups == [
+        ["Datei:Fehlt.jpg", "Datei:Rick Mitchell.jpg"]
+    ]
     out = capsys.readouterr().out
     assert "Checking 2 distinct image files (from cache where possible) ..." in out
     assert "1 of 3 articles have findings" in out
@@ -1883,22 +1704,20 @@ def test_run_scan_reports_missing_image(monkeypatch, capsys, tmp_path):
     ],
 )
 def test_run_scan_passes_cache_flags_to_image_lookup(
-    monkeypatch, tmp_path, cache_args, second_lookup
+    image_wikipedia, tmp_path, cache_args, second_lookup
 ):
-    lookups = _stub_image_scan(monkeypatch)
     output = str(tmp_path / "report.html")
 
     main.run_scan(output=output)
     main.run_scan(output=output, **cache_args)
 
-    assert lookups[1:] == [second_lookup]
+    assert image_wikipedia.file_lookups[1:] == [second_lookup]
 
 
 @pytest.mark.parametrize("skipped_by", ["--disable-rule", "suppressions.json"])
 def test_run_scan_skips_image_lookup_without_its_rule(
-    monkeypatch, capsys, tmp_path, skipped_by
+    image_wikipedia, capsys, tmp_path, skipped_by
 ):
-    lookups = _stub_image_scan(monkeypatch)
     disabled = frozenset({"image_missing"})
     if skipped_by == "suppressions.json":
         _write_suppressions({"rule_id": "image_missing"})
@@ -1910,7 +1729,7 @@ def test_run_scan_skips_image_lookup_without_its_rule(
     )
 
     assert exit_code == main.EXIT_OK
-    assert lookups == []
+    assert image_wikipedia.file_lookups == []
     assert "distinct image files" not in capsys.readouterr().out
 
 
@@ -1924,7 +1743,7 @@ def test_run_scan_skips_image_lookup_without_its_rule(
     ],
 )
 def test_run_check_looks_up_image_without_cache(
-    monkeypatch,
+    image_wikipedia,
     capsys,
     tmp_path,
     image_cache_file,
@@ -1933,7 +1752,6 @@ def test_run_check_looks_up_image_without_cache(
     expected_lookups,
     expected_exit_code,
 ):
-    lookups = _stub_image_scan(monkeypatch)
     # Claims that the missing image exists.
     cached = json.dumps({"Datei:Fehlt.jpg": time.time()})
     image_cache_file.write_text(cached, encoding="utf-8")
@@ -1944,7 +1762,7 @@ def test_run_check_looks_up_image_without_cache(
     exit_code = main.run_check(str(draft), finding_filter=finding_filter)
 
     assert exit_code == expected_exit_code
-    assert lookups == expected_lookups
+    assert image_wikipedia.file_lookups == expected_lookups
     findings_expected = expected_exit_code == main.EXIT_FINDINGS
     assert ("image_missing: " in capsys.readouterr().out) == findings_expected
     assert image_cache_file.read_text(encoding="utf-8") == cached
@@ -2030,12 +1848,11 @@ def test_run_check_looks_up_values_without_their_footnote(
 
 @pytest.mark.parametrize("nation", ["{{lc:GER}}", "{{ucfirst:ger}}", "{{#if:x|GER}}"])
 def test_run_check_does_not_look_up_parser_functions(
-    monkeypatch, capsys, tmp_path, nation
+    fake_wikipedia, capsys, tmp_path, nation
 ):
     # Regression test: '{{lc:GER}}' was looked up as 'Vorlage:lc:GER',
     # found missing and reported as nation_code_unknown although it
     # renders fine.
-    lookups = _record_template_lookups(monkeypatch)
     path = tmp_path / "draft.wikitext"
     path.write_text(
         f"{{{{Infobox Leichtathlet|nation={nation}}}}}",
@@ -2044,7 +1861,7 @@ def test_run_check_does_not_look_up_parser_functions(
 
     main.run_check(str(path))
 
-    assert lookups == []
+    assert fake_wikipedia.page_lookups == []
     assert "nation_" not in capsys.readouterr().out
 
 
@@ -2111,9 +1928,9 @@ def test_run_check_no_filter_note_by_default(tmp_path, capsys):
 
 
 def test_run_scan_prints_filter_note_and_passes_it_to_report(
-    monkeypatch, capsys, tmp_path
+    fake_wikipedia, capsys, tmp_path
 ):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     output = tmp_path / "report.html"
     finding_filter = main.rules.FindingFilter(
         disabled_rules=frozenset({"update_outdated"})
@@ -2126,8 +1943,8 @@ def test_run_scan_prints_filter_note_and_passes_it_to_report(
     assert expected in output.read_text(encoding="utf-8")
 
 
-def test_run_scan_report_has_no_filter_note_by_default(monkeypatch, tmp_path):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+def test_run_scan_report_has_no_filter_note_by_default(fake_wikipedia, tmp_path):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     output = tmp_path / "report.html"
     main.run_scan(output=str(output))
     assert '<div class="filter-note">' not in output.read_text(encoding="utf-8")
@@ -2270,8 +2087,7 @@ _BROKEN_INFOBOX_PAGE = (
 
 
 @pytest.mark.parametrize("mode", ["check", "scan"])
-def test_raw_infobox_reaches_rules(monkeypatch, tmp_path, mode):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+def test_raw_infobox_reaches_rules(monkeypatch, fake_wikipedia, tmp_path, mode):
     contexts: list[Any] = []
 
     def recording_rule(ctx):
@@ -2286,13 +2102,7 @@ def test_raw_infobox_reaches_rules(monkeypatch, tmp_path, mode):
         draft.write_text(_BROKEN_INFOBOX_PAGE, encoding="utf-8")
         main.run_check(str(draft))
     else:
-        monkeypatch.setattr(
-            main.fetch,
-            "fetch_all_with_cache",
-            lambda session, titles, use_cache=True, overwrite_cache=False: {
-                "Heike Muster": {"wikitext": _BROKEN_INFOBOX_PAGE, "categories": []}
-            },
-        )
+        fake_wikipedia.articles = {"Heike Muster": _BROKEN_INFOBOX_PAGE}
         main.run_scan(output=str(tmp_path / "report.html"))
 
     [ctx] = contexts
@@ -2317,30 +2127,15 @@ def _unclosed_draft(tmp_path) -> str:
     return str(path)
 
 
-def _stub_scan_with_unclosed_infobox(monkeypatch) -> None:
-    """A scan of one clean article, one with an unclosed infobox and one
-    without any infobox."""
-    _stub_scan_with_high_and_low_findings(monkeypatch)
-    pages = {
-        "Clean Athlete": "{{Infobox Leichtathlet|status=z}}",
-        "Heike Muster": _UNCLOSED_INFOBOX_PAGE,
-        "No Athlete": "Kein Infobox-Aufruf.",
-    }
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_all_with_cache",
-        lambda session, titles, use_cache=True, overwrite_cache=False: {
-            title: {"wikitext": wikitext, "categories": []}
-            for title, wikitext in pages.items()
-        },
-    )
+# A clean article, one with an unclosed infobox and one without any.
+_PAGES_WITH_UNCLOSED_INFOBOX = {
+    "Clean Athlete": "{{Infobox Leichtathlet|status=z}}",
+    "Heike Muster": _UNCLOSED_INFOBOX_PAGE,
+    "No Athlete": "Kein Infobox-Aufruf.",
+}
 
 
-def test_run_check_reports_unclosed_infobox(monkeypatch, tmp_path, capsys):
-    def fail_lookup(session, titles):
-        raise AssertionError("nothing to look up without parameters")
-
-    monkeypatch.setattr(main.fetch, "templates_exist", fail_lookup)
+def test_run_check_reports_unclosed_infobox(fake_wikipedia, tmp_path, capsys):
     path, json_output = _json_file(tmp_path)
 
     result = main.run_check(_unclosed_draft(tmp_path), json_output=json_output)
@@ -2353,6 +2148,8 @@ def test_run_check_reports_unclosed_infobox(monkeypatch, tmp_path, capsys):
     [finding] = document["findings"]
     assert finding["rule_id"] == _BRACES_RULE
     assert finding["params"] == []
+    # Without parameters there is nothing to look up.
+    assert fake_wikipedia.page_lookups == []
 
 
 def test_run_check_unclosed_infobox_respects_fail_on_none(tmp_path):
@@ -2401,8 +2198,8 @@ def test_run_check_unclosed_infobox_suppression_lapses_with_the_excerpt(tmp_path
     assert main.run_check(draft) == main.EXIT_FINDINGS
 
 
-def test_run_scan_reports_unclosed_infobox(monkeypatch, tmp_path, capsys):
-    _stub_scan_with_unclosed_infobox(monkeypatch)
+def test_run_scan_reports_unclosed_infobox(fake_wikipedia, tmp_path, capsys):
+    fake_wikipedia.articles = _PAGES_WITH_UNCLOSED_INFOBOX
     report_path = tmp_path / "report.html"
     json_path, json_output = _json_file(tmp_path)
 
@@ -2420,9 +2217,9 @@ def test_run_scan_reports_unclosed_infobox(monkeypatch, tmp_path, capsys):
 
 
 def test_run_scan_names_unclosed_infobox_left_out_without_its_rule(
-    monkeypatch, tmp_path, capsys
+    fake_wikipedia, tmp_path, capsys
 ):
-    _stub_scan_with_unclosed_infobox(monkeypatch)
+    fake_wikipedia.articles = _PAGES_WITH_UNCLOSED_INFOBOX
     json_path, json_output = _json_file(tmp_path)
 
     result = main.run_scan(
@@ -2549,8 +2346,7 @@ def test_run_check_include_suppressed_runs_whole_rule_suppressions(tmp_path, cap
     assert "not running rule(s)" not in out
 
 
-def test_run_check_whole_rule_suppression_skips_lookups(monkeypatch, tmp_path):
-    lookups = _record_template_lookups(monkeypatch)
+def test_run_check_whole_rule_suppression_skips_lookups(fake_wikipedia, tmp_path):
     path = tmp_path / "draft.wikitext"
     path.write_text(_NATION_AND_DISCIPLINE_WIKITEXT, encoding="utf-8")
     _write_suppressions(
@@ -2559,7 +2355,7 @@ def test_run_check_whole_rule_suppression_skips_lookups(monkeypatch, tmp_path):
 
     main.run_check(str(path))
 
-    assert lookups == [["Blitzlauf"]]
+    assert fake_wikipedia.page_lookups == [["Blitzlauf"]]
 
 
 def test_run_check_whole_rule_suppression_of_one_id_in_shared_check(tmp_path, capsys):
@@ -2591,8 +2387,8 @@ def test_run_check_broken_suppressions_file_exits_2(tmp_path, capsys):
     assert "suppressions file" in capsys.readouterr().out
 
 
-def test_run_scan_broken_suppressions_file_exits_2(monkeypatch, capsys, tmp_path):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+def test_run_scan_broken_suppressions_file_exits_2(fake_wikipedia, capsys, tmp_path):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     main.suppress.default_path().write_text("{broken", encoding="utf-8")
 
     result = main.run_scan(output=str(tmp_path / "report.html"))
@@ -2602,9 +2398,9 @@ def test_run_scan_broken_suppressions_file_exits_2(monkeypatch, capsys, tmp_path
 
 
 def test_run_scan_moves_suppressed_findings_to_their_own_section(
-    monkeypatch, capsys, tmp_path
+    fake_wikipedia, capsys, tmp_path
 ):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     _write_suppressions(
         {
             "rule_id": "career_end_despite_active",
@@ -2629,9 +2425,9 @@ def test_run_scan_moves_suppressed_findings_to_their_own_section(
 
 
 def test_run_scan_include_suppressed_marks_them_in_main_table(
-    monkeypatch, capsys, tmp_path
+    fake_wikipedia, capsys, tmp_path
 ):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     _write_suppressions(
         {"rule_id": "career_end_despite_active", "article": "Retired Athlete"}
     )
@@ -2806,15 +2602,8 @@ def test_run_check_writes_json_file(tmp_path):
     assert document["summary"]["articles_checked"] == 1
 
 
-def test_run_check_json_links_wikipedia_article(monkeypatch, tmp_path):
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(
-        main.fetch,
-        "fetch_pages_content_and_categories",
-        lambda session, titles: {
-            "Retired Athlete": {"wikitext": _HIGH_AND_LOW_WIKITEXT, "categories": []}
-        },
-    )
+def test_run_check_json_links_wikipedia_article(fake_wikipedia, tmp_path):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     path, json_output = _json_file(tmp_path)
 
     main.run_check("Retired Athlete", json_output=json_output)
@@ -2864,8 +2653,8 @@ def test_run_check_json_write_failure_returns_2(tmp_path, capsys):
     assert "Could not write JSON to" in capsys.readouterr().out
 
 
-def test_run_scan_writes_json_file(monkeypatch, capsys, tmp_path):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+def test_run_scan_writes_json_file(fake_wikipedia, capsys, tmp_path):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     _write_suppressions(
         {"rule_id": "update_outdated", "article": "Retired Athlete", "reason": "r"}
     )
@@ -2893,9 +2682,9 @@ def test_run_scan_writes_json_file(monkeypatch, capsys, tmp_path):
 
 
 def test_run_scan_json_write_failure_returns_2_but_keeps_report(
-    monkeypatch, capsys, tmp_path
+    fake_wikipedia, capsys, tmp_path
 ):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
+    fake_wikipedia.articles = _RETIRED_ATHLETE
     json_output = main.json_report.JsonOutput(path=tmp_path / "missing" / "out.json")
 
     result = main.run_scan(
@@ -2907,9 +2696,10 @@ def test_run_scan_json_write_failure_returns_2_but_keeps_report(
     assert "Could not write JSON to" in capsys.readouterr().out
 
 
-def test_run_scan_without_json_writes_no_json_file(monkeypatch, tmp_path):
-    _stub_scan_with_high_and_low_findings(monkeypatch)
-    main.run_scan(output=str(tmp_path / "report.html"))
+def test_run_scan_without_json_writes_no_json_file(fake_wikipedia, tmp_path):
+    fake_wikipedia.articles = _RETIRED_ATHLETE
+    # Without the cache, which is a JSON file in tmp_path here, too.
+    main.run_scan(output=str(tmp_path / "report.html"), use_cache=False)
     assert list(tmp_path.glob("*.json")) == []
 
 
@@ -2949,29 +2739,8 @@ def test_cli_check_json_file(tmp_path):
 # ---------------------------------------------------------------------
 
 
-def _use_api_normalizing_to_retired_athlete(monkeypatch) -> None:
-    """Fakes fetch._api_query like MediaWiki answering a request for
-    any spelling of "Retired Athlete": the page comes back under its
-    real title, with a 'normalized' entry if the spelling differed."""
-
-    def fake_api_query(session, params, stop_when=None):
-        requested = params["titles"]
-        normalized = []
-        if requested != "Retired Athlete":
-            normalized.append({"from": requested, "to": "Retired Athlete"})
-        page = {
-            "title": "Retired Athlete",
-            "revisions": [{"slots": {"main": {"content": _HIGH_AND_LOW_WIKITEXT}}}],
-            "categories": [],
-        }
-        return {"normalized": normalized, "pages": {"Retired Athlete": page}}
-
-    monkeypatch.setattr(main.fetch, "get_session", lambda: object())
-    monkeypatch.setattr(main.fetch, "_api_query", fake_api_query)
-
-
 def test_run_check_prints_real_title_for_normalized_input(monkeypatch, capsys):
-    _use_api_normalizing_to_retired_athlete(monkeypatch)
+    _use_api_normalizing_to(monkeypatch, "Retired Athlete", _HIGH_AND_LOW_WIKITEXT)
 
     main.run_check("retired_Athlete")
 
@@ -2981,7 +2750,7 @@ def test_run_check_prints_real_title_for_normalized_input(monkeypatch, capsys):
 
 
 def test_run_check_applies_suppression_for_real_title(monkeypatch, capsys):
-    _use_api_normalizing_to_retired_athlete(monkeypatch)
+    _use_api_normalizing_to(monkeypatch, "Retired Athlete", _HIGH_AND_LOW_WIKITEXT)
     _write_suppressions(
         {"rule_id": "career_end_despite_active", "article": "Retired Athlete"}
     )
@@ -2994,7 +2763,7 @@ def test_run_check_applies_suppression_for_real_title(monkeypatch, capsys):
 
 
 def test_run_check_json_uses_real_title(monkeypatch, tmp_path):
-    _use_api_normalizing_to_retired_athlete(monkeypatch)
+    _use_api_normalizing_to(monkeypatch, "Retired Athlete", _HIGH_AND_LOW_WIKITEXT)
     path, json_output = _json_file(tmp_path)
 
     main.run_check("retired Athlete", json_output=json_output)
