@@ -831,6 +831,16 @@ def check_national_squad_before_birth(ctx):
 # ---------------------------------------------------------------------
 
 
+def _metres_as_centimetres(text: str) -> int | None:
+    """The whole centimetres of a height that starts like one in metres
+    ("1.79", "1.8 m" -> 179, 180), None for anything else. Built from the
+    digits, since 1.57 * 100 isn't exactly 157 as a float. A height with
+    millimetres ("1.795") is None: it has no exact whole number to suggest."""
+    if not (m := re.match(r"\s*([12])\.(\d{1,2})0*(?!\.?\d)", text)):
+        return None
+    return int(m[1] + m[2].ljust(2, "0"))
+
+
 def check_height_weight_plausibility(ctx: Context) -> list[Finding]:
     """Checks groesse/gewicht as a plain number in a plausible range.
     The comma check reads the value without <ref>s, footnote templates
@@ -892,12 +902,29 @@ def check_height_weight_plausibility(ctx: Context) -> list[Finding]:
             )
             continue
         if not lo <= value <= hi:
+            # value has lost any decimal part ("1.79" -> 1), so such a
+            # number is quoted as written instead.
+            if (
+                field_name == "groesse"
+                and (cm := _metres_as_centimetres(text)) is not None
+                and lo <= cm <= hi
+            ):
+                message = (
+                    f"{field_name}='{raw}' looks like a height in metres -- it "
+                    f"should be given in whole centimetres ({cm})."
+                )
+            else:
+                has_decimals = re.match(r"\s*\d+\.\d", text)
+                shown = f"'{raw}'" if has_decimals else f"{value} {unit}"
+                message = (
+                    f"{field_name}={shown} is outside the plausible "
+                    f"range ({lo}-{hi} {unit})."
+                )
             findings.append(
                 Finding(
                     f"{label}_implausible",
                     HIGH,
-                    f"{field_name}={value} {unit} is outside the plausible "
-                    f"range ({lo}-{hi} {unit}).",
+                    message,
                     params=[field_name],
                 )
             )
