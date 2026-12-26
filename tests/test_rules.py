@@ -1191,6 +1191,118 @@ def test_weight_implausible_too_heavy_is_flagged():
     assert finding_by_id(findings, "weight_implausible").severity == "high"
 
 
+@pytest.mark.parametrize(
+    ("value", "centimetres"),
+    [
+        ("1.57", 157),  # real: Rose Lokonyen
+        ("1.79", 179),  # real: Sabrina Boss
+        ("1.79 m", 179),
+        ("1.8 m", 180),
+        ("1.790", 179),
+        ("1.79<ref>https://example.org/2015/1.300</ref>", 179),
+        # Just inside the plausible range.
+        ("1.00", 100),
+        ("2.50", 250),
+    ],
+)
+def test_height_in_metres_message_names_the_cause(value, centimetres):
+    (finding,) = check({"groesse": value})
+    assert (finding.rule_id, finding.severity, finding.params) == (
+        "height_implausible",
+        "high",
+        ["groesse"],
+    )
+    assert finding.message == (
+        f"groesse='{value}' looks like a height in metres -- it should be "
+        f"given in whole centimetres ({centimetres})."
+    )
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value", "message"),
+    [
+        (
+            "groesse",
+            "19",
+            "groesse=19 cm is outside the plausible range (100-250 cm).",
+        ),
+        # The decimal point is in the footnote, not in the value.
+        (
+            "groesse",
+            "19<ref>https://example.org/2015/1.300</ref>",
+            "groesse=19 cm is outside the plausible range (100-250 cm).",
+        ),
+        (
+            "groesse",
+            "19.5",
+            "groesse='19.5' is outside the plausible range (100-250 cm).",
+        ),
+        # Just outside the plausible range as metres, too.
+        (
+            "groesse",
+            "0.99",
+            "groesse='0.99' is outside the plausible range (100-250 cm).",
+        ),
+        (
+            "groesse",
+            "2.51",
+            "groesse='2.51' is outside the plausible range (100-250 cm).",
+        ),
+        # Millimetres: no exact whole number of centimetres to suggest.
+        (
+            "groesse",
+            "1.795",
+            "groesse='1.795' is outside the plausible range (100-250 cm).",
+        ),
+        # A date in the wrong field is no height in metres.
+        (
+            "groesse",
+            "1.12.1995",
+            "groesse='1.12.1995' is outside the plausible range (100-250 cm).",
+        ),
+        # Weights are never read as metres.
+        (
+            "gewicht",
+            "1.79",
+            "gewicht='1.79' is outside the plausible range (30-250 kg).",
+        ),
+        (
+            "gewicht",
+            "400",
+            "gewicht=400 kg is outside the plausible range (30-250 kg).",
+        ),
+    ],
+)
+def test_implausible_number_message_shows_the_whole_number(field_name, value, message):
+    (finding,) = check({field_name: value})
+    assert finding.rule_id in {"height_implausible", "weight_implausible"}
+    assert finding.message == message
+
+
+@pytest.mark.parametrize("value", ["1,79", "1,79 m"])
+def test_height_in_metres_with_comma_only_gets_comma_finding(value):
+    assert finding_ids(check({"groesse": value})) == {"height_comma_format"}
+
+
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    [
+        ("groesse", "195"),
+        ("groesse", "195 cm"),
+        ("groesse", "195.5"),
+        ("groesse", "195<ref>https://example.org/2015/1.300</ref>"),
+        ("gewicht", "72.5"),
+    ],
+)
+def test_plausible_height_weight_no_finding(field_name, value):
+    assert check({field_name: value}) == []
+
+
+def test_height_in_metres_huge_decimal_part_does_not_crash():
+    # Robustness: int() refuses this many digits, see the next test.
+    assert finding_ids(check({"groesse": "1." + "9" * 5000})) == {"height_implausible"}
+
+
 def test_height_huge_digit_run_does_not_crash():
     # Python 3.11+'s int() refuses digit runs beyond a fixed length
     # (sys.get_int_max_str_digits(), 4300 by default) and raises
