@@ -2138,7 +2138,8 @@ def test_run_scan_report_has_no_filter_note_by_default(monkeypatch, tmp_path):
 
 # Integration: the real CLI in a subprocess, so the exit code that
 # actually reaches the shell (via sys.exit(main())) is what's asserted.
-# --check on a local file with no nation/disziplin makes no network calls.
+# conftest.py can't block the network there, so these tests only check
+# local files that need no lookups, even if argument validation regressed.
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess:
@@ -2199,19 +2200,22 @@ def test_cli_check_error_exits_2_not_1(tmp_path):
 
 
 def test_cli_rejects_unknown_fail_on_severity_with_exit_2(tmp_path):
-    result = _run_cli("--check", "whatever", "--fail-on", "critical")
+    draft = _high_and_low_draft(tmp_path)
+    result = _run_cli("--check", draft, "--fail-on", "critical")
     assert result.returncode == 2
     assert "unknown severity 'critical'" in result.stderr
 
 
-def test_cli_rejects_unknown_rule_id_with_exit_2():
-    result = _run_cli("--check", "whatever", "--disable-rule", "update-outdate")
+def test_cli_rejects_unknown_rule_id_with_exit_2(tmp_path):
+    draft = _high_and_low_draft(tmp_path)
+    result = _run_cli("--check", draft, "--disable-rule", "update-outdate")
     assert result.returncode == 2
     assert "did you mean 'update_outdated'?" in result.stderr
 
 
-def test_cli_rejects_removed_rule_id_with_exit_2_and_explanation():
-    result = _run_cli("--check", "whatever", "--disable-rule", "missing_birthplace")
+def test_cli_rejects_removed_rule_id_with_exit_2_and_explanation(tmp_path):
+    draft = _high_and_low_draft(tmp_path)
+    result = _run_cli("--check", draft, "--disable-rule", "missing_birthplace")
     assert result.returncode == 2
     assert "the rule 'missing_birthplace' was removed in v0.4" in result.stderr
     assert "delete it from --disable-rule" in result.stderr

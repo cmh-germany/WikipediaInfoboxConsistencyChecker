@@ -10,6 +10,7 @@ cases."""
 import os
 
 import pytest
+import requests
 
 import fetch
 import parse
@@ -54,6 +55,28 @@ def isolated_working_directory(tmp_path, monkeypatch):
     lives in the working directory (see suppress.default_path)."""
     monkeypatch.chdir(tmp_path)
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """Fails any test that would send a real HTTP request, so a missing
+    stub shows up as a test failure instead of a call to Wikipedia.
+    pytest.fail() raises a BaseException, which the error handling of
+    the code under test can't swallow.
+
+    Patches don't reach subprocesses: tests that start the real CLI must
+    stay offline by themselves. They may only check local files whose
+    values need no lookup (no nation, discipline, image or linked medal
+    event)."""
+
+    def fail_request(session, request, **kwargs):
+        pytest.fail(
+            f"Unstubbed HTTP request to {request.url} -- tests must not use "
+            "the network, so stub the function in fetch.py that sent it."
+        )
+
+    # Every request ends up in send(), including requests.get().
+    monkeypatch.setattr(requests.Session, "send", fail_request)
 
 
 def load_fixture(name):
