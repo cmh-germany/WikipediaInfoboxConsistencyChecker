@@ -2813,6 +2813,21 @@ def test_outdated_update_while_active_is_flagged():
     assert "update_outdated" in finding_ids(check(params))
 
 
+@pytest.mark.parametrize(
+    ("update", "years"),
+    [
+        # 6.5 years before TODAY (2026-08-01). real: Kalle Berglund
+        ("26. Januar 2020", 6),
+        # Just short of, and just past, 7 full years.
+        ("2. August 2019", 6),
+        ("31. Juli 2019", 7),
+    ],
+)
+def test_outdated_update_message_names_full_years(update, years):
+    finding = finding_by_id(check({"status": "a", "update": update}), "update_outdated")
+    assert f"is more than {years} years old" in finding.message
+
+
 def test_recent_update_real_mihambo_active_no_finding(mihambo_params):
     # status='a', update = 1. März 2026, evaluated as of TODAY
     # (2026-08-01) -- recent, should not be flagged as outdated.

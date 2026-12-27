@@ -1766,12 +1766,13 @@ def check_outdated_update_while_active(ctx: Context) -> list[Finding]:
     if _status_code(ctx) == "a" and update:
         age_years = (_today(ctx) - update[1]).days / 365.25
         if age_years > 5:
+            # Cut off, not rounded: 6.9 years aren't "more than 7".
             return [
                 Finding(
                     "update_outdated",
                     LOW,
                     f"status='{ctx.get('status')}' (active), but the last update "
-                    f"({ctx.get('update')}) is more than {age_years:.0f} "
+                    f"({ctx.get('update')}) is more than {int(age_years)} "
                     "years old.",
                     params=["status", "update"],
                 )
