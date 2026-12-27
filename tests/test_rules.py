@@ -342,6 +342,90 @@ def test_implausible_age_at_death_far_typo_year_is_flagged():
     assert "implausible_age_at_death" in finding_ids(check(params))
 
 
+@pytest.mark.parametrize(
+    "geburtstag",
+    [
+        "7. Februar 1999 ({{Alter|1996|02|07}} Jahre)",  # real: Anna Polinari
+        # Day and month swapped. real: Torsten Sanders
+        "8. September 1994 ({{Alter|1994|08|09}} Jahre)",
+        "26. November 1997 ({{Alter|1997|22|26}} Jahre)",  # real: Amauri Rodríguez
+        "[[7. Februar]] [[1999]] <small>({{Alter|1999|02|08}}&nbsp;Jahre)</small>",
+        "1999 ({{Alter|1996|00|00}} Jahre)",
+        # A stand-in, although the month is known. real: Nora Lindahl
+        "10. September 2004 ({{Alter|2004|00|10}} Jahre)",
+        "07.02.1999 ({{Alter|1996|02|07}} Jahre)",
+    ],
+)
+def test_age_contradicts_birth_date_is_flagged(geburtstag):
+    finding = finding_by_id(
+        check({"geburtstag": geburtstag}), "age_contradicts_birth_date"
+    )
+    assert finding.severity == "high"
+    assert finding.params == ["geburtstag"]
+
+
+@pytest.mark.parametrize(
+    "geburtstag",
+    [
+        "7. Februar 1999 ({{Alter|1999|02|07}} Jahre)",
+        "7. Februar 1999 ({{Alter|1999|2|7}} Jahre)",
+        "7. Februar 1999",
+        # Only the year is known. real: Abdellah Charaii, Errol Thurton
+        "1991 ({{Alter|1991|00|00}} Jahre)",
+        "1944 ({{Alter|1944|01|01}} Jahre)",
+        "Februar 1999 ({{Alter|1999|02|01}} Jahre)",
+        # Uncertain dates. real: Daniel Kinyua Wanjiru, Yaya Seyba
+        "25. oder 26. Mai 1992 ({{Alter|1992|05|25}} Jahre)",
+        "1956/57 ({{Alter|1957|01|01}} Jahre)",
+    ],
+)
+def test_age_matching_birth_date_no_finding(geburtstag):
+    ids = finding_ids(check({"geburtstag": geburtstag}))
+    assert "age_contradicts_birth_date" not in ids
+
+
+@pytest.mark.parametrize(
+    ("geburtstag", "sterbedatum"),
+    [
+        # real: Tori Bowie, Nikolai Kusmitsch Abramow, Wiktor Soljanow
+        ("27. August 1990 ({{Alter|1990|08|27}} Jahre)", "23. April 2023"),
+        ("[[10. Dezember]] [[1933]] ({{Alter|1933|12|10}}&nbsp;Jahre)", "2003"),
+        ("15. Juni 1997 ({{Alter|1997|06|15}} Jahre)", "vor oder am 23. Juli 2026"),
+        ("27. August 1990", "23. April 2023 ({{Alter|1990|08|27}} Jahre)"),
+    ],
+)
+def test_current_age_despite_death_date_is_flagged(geburtstag, sterbedatum):
+    findings = check(
+        {"geburtstag": geburtstag, "sterbedatum": sterbedatum, "status": "v"}
+    )
+    assert finding_ids(findings) == {"current_age_despite_death_date"}
+    assert findings[0].severity == "high"
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"geburtstag": "27. August 1990 ({{Alter|1990|08|27}} Jahre)"},
+        # A placeholder doesn't say that the person has died.
+        {
+            "geburtstag": "27. August 1990 ({{Alter|1990|08|27}} Jahre)",
+            "sterbedatum": "?",
+        },
+        # The age at death. real: Wiktor Zybulenko, Dana Zátopková
+        {
+            "geburtstag": "13. Juli 1930 ({{Alter|1930|07|13|2013|10|19}} Jahre)",
+            "sterbedatum": "19. Oktober 2013",
+        },
+        {
+            "geburtstag": "19. September 1922",
+            "sterbedatum": "13. März 2020 ({{Alter|1922|09|19|2020|03|13}} Jahre)",
+        },
+    ],
+)
+def test_age_of_the_living_or_at_death_no_finding(params):
+    assert "current_age_despite_death_date" not in finding_ids(check(params))
+
+
 def test_implausible_age_at_death_too_old_is_flagged():
     params = {"geburtstag": "1850-01-01", "sterbedatum": "2020-01-01"}
     assert "implausible_age_at_death" in finding_ids(check(params))

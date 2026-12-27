@@ -881,6 +881,55 @@ def test_normalize_competition_name_matches_across_naming_conventions(
     assert parse.normalize_competition_name(label_b) == expected_key
 
 
+@pytest.mark.parametrize(
+    ("value", "text", "calls"),
+    [
+        (
+            "7. Februar 1999 ({{Alter|1996|02|07}} Jahre)",
+            "7. Februar 1999 ( Jahre)",
+            [parse.AgeCall((1996, 2, 7), is_current=True)],
+        ),
+        # real: Wiktor Zybulenko
+        (
+            "13. Juli 1930 ({{Alter|1930|07|13|2013|10|19}} Jahre)",
+            "13. Juli 1930 ( Jahre)",
+            [parse.AgeCall((1930, 7, 13), is_current=False)],
+        ),
+        # An empty second date is none.
+        ("{{ alter | 1990 | 8 | 27 ||| }}", "", [parse.AgeCall((1990, 8, 27), True)]),
+        # Neither a readable date nor the same template.
+        ("1999 ({{Alter|?|?|?}})", "1999 ()", []),
+        ("1999 ({{Alter|1999}})", "1999 ()", []),
+        ("{{Altersklasse|1990|1|1}}", "{{Altersklasse|1990|1|1}}", []),
+        # A call in a footnote isn't shown next to the date.
+        ("1999<ref>{{Alter|1990|1|1}}</ref>", "1999", []),
+        ("", "", []),
+    ],
+)
+def test_split_age_calls(value, text, calls):
+    assert parse.split_age_calls(value) == (text, calls)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("7. Februar 1999 ( Jahre)", DateParts(1999, 2, 7)),
+        ("16.12.1990", DateParts(1990, 12, 16)),
+        ("1999 ( Jahre)", DateParts(1999, None, None)),
+        # real: Daniel Kinyua Wanjiru, Yaya Seyba
+        ("25. oder 26. Mai 1992 ( Jahre)", None),
+        ("1956/57 ( Jahre)", None),
+        ("1956–1957", None),
+        ("5. Mai 1992 oder 1993", None),
+        ("5. Mai 1992 (?)", None),
+        ("um 1914", None),
+        ("", None),
+    ],
+)
+def test_certain_date(text, expected):
+    assert parse.certain_date(text) == expected
+
+
 def test_normalize_competition_name_empty():
     assert parse.normalize_competition_name("") == ""
 
