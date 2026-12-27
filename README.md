@@ -692,6 +692,8 @@ flagged:
 | `career_end_despite_active` | high | Career end given despite active status |
 | `career_end_before_national_squad` | high | Career end before national squad start |
 | `implausible_age_at_death` | high | Implausible age at death |
+| `age_contradicts_birth_date` | high | Age computed from another date than the birth date |
+| `current_age_despite_death_date` | high | Today's age shown despite a death date |
 | `medal_count_mismatch` | high | Medal count mismatch |
 | `medal_year_in_future` | high | Medal year in the future |
 | `medal_before_birth` | high | Medal year before birth |
@@ -796,6 +798,15 @@ message names each such value of the article and the plain name to use
 instead. The names the template knows are read from its source on
 Wikipedia, with one request per run, and only if an article has a linked
 name. If that fails, a warning is printed and only this rule is skipped.
+
+`age_contradicts_birth_date` and `current_age_despite_death_date` check the
+age shown with `{{Alter|year|month|day}}`. The first one reports a call in
+`geburtstag` that counts from another date than the birth date next to it
+(`7. Februar 1999 ({{Alter|1996|02|07}} Jahre)`). It can't tell which of
+the two is right. The second one reports a call without a second date in the
+infobox of someone with a death date, since it shows today's age and keeps
+counting. `{{Alter|1930|07|13|2013|10|19}}` shows the age at death and is
+fine.
 
 The `..._in_future` rules only report a date that lies entirely after
 today, so the current year or month is never in the future. For `update`,
@@ -1054,6 +1065,9 @@ documented there keeps working.
   only: dates in `<ref>`s, footnote templates and comments are ignored,
   so a citation's date never counts as the field's date, but a date
   that is only given in a footnote isn't read either.
+* `age_contradicts_birth_date` skips a birth date that isn't certain (`25.
+  oder 26. Mai 1992`, `1956/57`). If only the birth year is known, any month
+  and day in `{{Alter}}` is accepted (`1999 ({{Alter|1999|00|00}} Jahre)`).
 * `infobox_braces_unbalanced` only looks at the infobox: unbalanced braces
   elsewhere in the article aren't reported. For an infobox that is never
   closed it quotes the infobox's start, since the wikitext doesn't tell
@@ -1315,6 +1329,13 @@ with a `karriereende`, 23 with a `nationalkader`, 1,237 with
 rule's findings changed. As the sample holds no real error of this kind,
 the rules were also run as if on 30 December 2025: they report exactly
 the 22 articles with a medal from 2026.
+
+**`age_contradicts_birth_date`/`current_age_despite_death_date` (issue
+#191):** validated against all 15,471 articles on 27 December 2026. They report
+217 and 11 articles, all reviewed by hand: in each of them, the two dates
+differ, or today's age is shown for someone with a death date. Comparing
+the 217 with the articles' Personendaten showed that the birth date is
+right in all but one of them, and `{{Alter}}` wrong.
 
 **`medal_link_year_mismatch` (issue #138):** validated against the same
 1,473 cached articles. In their 8,226 medal entries, 6,747 links have

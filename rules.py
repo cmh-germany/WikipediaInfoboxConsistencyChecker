@@ -15,7 +15,10 @@ from typing import NamedTuple
 from parse import (
     MEDAL_YEAR_MAX,
     MEDAL_YEAR_MIN,
+    AgeCall,
+    DateParts,
     Infobox,
+    certain_date,
     date_range,
     extract_implausible_medal_years,
     extract_incomplete_medal_entries,
@@ -35,6 +38,7 @@ from parse import (
     parse_date,
     parse_leading_date,
     plain_date_text,
+    split_age_calls,
     text_before_footnote,
     text_without_refs,
     visible_text,
@@ -88,6 +92,8 @@ RULE_TITLES = {
     "national_squad_in_future": "National squad start in the future",
     "date_impossible": "Date that doesn't exist in the calendar",
     "date_unparseable": "Date that could not be interpreted",
+    "age_contradicts_birth_date": "Age computed from another date than the birth date",
+    "current_age_despite_death_date": "Today's age shown despite a death date",
     "career_end_before_birth_date": "Career end before birth date",
     "career_end_despite_active": "Career end given despite active status",
     "career_end_with_unknown_status": "Career end given despite unknown status",
@@ -794,6 +800,61 @@ def check_implausible_age_at_death(ctx):
                 params=["geburtstag", "sterbedatum"],
             )
         ]
+    return []
+
+
+def _starts_on(call: AgeCall, birth: DateParts) -> bool:
+    """Whether an {{Alter}} call counts from the birth date, as far as that
+    is known: for an unknown month or day, the call needs a stand-in, usually
+    0 or 1."""
+    return all(
+        known is None or used == known
+        for used, known in zip(call.start, birth, strict=True)
+    )
+
+
+def check_age_contradicts_birth_date(ctx: Context) -> list[Finding]:
+    """Flags an {{Alter}} next to the birth date that counts from another
+    date. The message doesn't say which one is right: usually it's the
+    birth date, since the call is easily forgotten when copying or
+    correcting it, but not always."""
+    text, calls = split_age_calls(ctx.get("geburtstag"))
+    birth = certain_date(text)
+    if birth is None or all(_starts_on(call, birth) for call in calls):
+        return []
+    return [
+        Finding(
+            "age_contradicts_birth_date",
+            HIGH,
+            f"geburtstag='{ctx.get('geburtstag')}' computes the age from another "
+            "date than the birth date shown.",
+            params=["geburtstag"],
+            note="Either the birth date or the date in {{Alter}} is wrong.",
+        )
+    ]
+
+
+def check_current_age_despite_death_date(ctx: Context) -> list[Finding]:
+    """Flags an {{Alter}} without a second date in the infobox of someone
+    who has died: it keeps counting up to today."""
+    if parse_date(ctx.get("sterbedatum")) is None:
+        return []
+    for field_name in ("geburtstag", "sterbedatum"):
+        _, calls = split_age_calls(ctx.get(field_name))
+        if any(call.is_current for call in calls):
+            return [
+                Finding(
+                    "current_age_despite_death_date",
+                    HIGH,
+                    f"{field_name}='{ctx.get(field_name)}' shows today's age, not "
+                    "the age at death, although a death date (sterbedatum) is given.",
+                    params=["geburtstag", "sterbedatum"],
+                    note=(
+                        "Remove {{Alter}}, or add the death date to it as the "
+                        "second date."
+                    ),
+                )
+            ]
     return []
 
 
@@ -1809,6 +1870,8 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         {"career_end_before_national_squad"}
     ),
     check_implausible_age_at_death: frozenset({"implausible_age_at_death"}),
+    check_age_contradicts_birth_date: frozenset({"age_contradicts_birth_date"}),
+    check_current_age_despite_death_date: frozenset({"current_age_despite_death_date"}),
     check_national_squad_before_birth: frozenset(
         {"national_squad_before_birth", "national_squad_implausibly_young"}
     ),

@@ -1333,6 +1333,47 @@ def leading_date_text(value: str) -> str | None:
     return None
 
 
+# {{Alter|1990|12|16}}, an age computed from the given date.
+_AGE_CALL_RE = re.compile(r"\{\{\s*Alter\s*\|([^{}]*)\}\}", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class AgeCall:
+    """An {{Alter|year|month|day}} call. With a second date after these
+    three values it shows the age on that date, otherwise today's age."""
+
+    start: tuple[int, int, int]  # as written, so (1999, 0, 0) is possible
+    is_current: bool
+
+
+def split_age_calls(value: str) -> tuple[str, list[AgeCall]]:
+    """The visible text of a date field without its {{Alter}} calls, and
+    the calls themselves. A call without a readable first date is left
+    out."""
+    text = plain_date_text(value)
+    calls = []
+    for match in _AGE_CALL_RE.finditer(text):
+        args = [arg.strip() for arg in match.group(1).split("|")]
+        if len(args) >= 3 and all(re.fullmatch(r"[0-9]{1,4}", a) for a in args[:3]):
+            year, month, day = (int(arg) for arg in args[:3])
+            calls.append(AgeCall((year, month, day), is_current=not any(args[3:])))
+    return _AGE_CALL_RE.sub("", text), calls
+
+
+def certain_date(text: str) -> DateParts | None:
+    """The date or year text consists of, apart from a plain note after it
+    (see is_plain_note), or None. Unlike parse_date it doesn't pick one of
+    several possible dates ("25. oder 26. Mai 1992", "1956/57")."""
+    if (parts := numeric_date(text)) is not None:
+        return parts
+    if (written := leading_date_text(text)) is None:
+        return None
+    rest = text.strip()[len(written) :].strip()
+    if rest.startswith(("/", "-", "–")) or not is_plain_note(rest):
+        return None
+    return parse_leading_date(text)
+
+
 def date_range(parts):
     """Converts DateParts (possibly with unknown month/day) into an
     (earliest_possible_date, latest_possible_date) pair of
