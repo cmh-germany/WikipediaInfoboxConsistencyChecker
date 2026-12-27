@@ -1149,8 +1149,10 @@ documented there keeps working.
   checked, and neither is whether the place fits the event. For
   events known to have been postponed, both the official year and the one
   they were held in are accepted: the Olympic and Paralympic Games of 2020
-  (`Tokio 2020` or `Tokio 2021`) and the Asian Games of 2022 (`Hangzhou
-  2022` or `Hangzhou 2023`). Any other postponed event shown with the year
+  (`Tokio 2020` or `Tokio 2021`), the U.S. Olympic Trials of 2020 (held in
+  2021), the U20 World Championships of 2020 (Nairobi, 2021), the Southeast
+  Asian Games of 2021 (Hanoi, 2022), the World University Games of 2021
+  (Chengdu, 2023) and the Asian Games of 2022 (Hangzhou, 2023). Any other postponed event shown with the year
   it was really held in is reported; it can be suppressed (see
   `suppressions.json`) or added to `_POSTPONED_EVENTS` in `parse.py`.
 * Each `{{Medaillen Sommersport|...}}` medal takes exactly three values
@@ -1327,7 +1329,10 @@ subpage (`... 1978/4 × 100 m der Frauen`) as a season. Postponed events
 are shown with their official year in all medal entries of the sample
 (`Tokio 2020`, `Hangzhou 2022`); the exceptions for `Tokio
 2021` and `Hangzhou 2023` are a precaution and change none of the 25
-findings.
+findings. A scan of all 15,471 articles on 27 December 2026 reported 126
+entries, all reviewed by hand. 21 of them were correct entries for three
+more postponed events (Chengdu 2023, Nairobi 2021, Eugene 2021), which are
+accepted since issue #184; the other 105 are still reported.
 
 **`medal_entry_incomplete` (issue #25):** validated against the same
 1,473 cached articles, with 3,466 `{{Medaillen Sommersport}}` calls in

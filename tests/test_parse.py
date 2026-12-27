@@ -596,6 +596,15 @@ def test_extract_medal_years_huge_digit_param_name_does_not_crash():
         ("[[Olympische Sommerspiele 2020/Leichtathletik|Tokio 2022]]", 2022, 2020),
         ("[[Olympische Sommerspiele 2016/Leichtathletik|Tokio 2021]]", 2021, 2016),
         ("[[Leichtathletik-Europameisterschaften 2020|Paris 2021]]", 2021, 2020),
+        # real: Louise Wieland (the Games of 2025, linked to those of 2021)
+        ("[[Summer World University Games 2021|2025 Rhein-Ruhr]]", 2025, 2021),
+        ("[[Südostasienspiele 2023/Leichtathletik|Hanoi 2021]]", 2021, 2023),
+        (
+            "[[Leichtathletik-U20-Weltmeisterschaften 2018|Nairobi 2021]]",
+            2021,
+            2018,
+        ),
+        ("[[U.S. Olympic Trials 2016 (Leichtathletik)|Eugene 2021]]", 2021, 2016),
     ],
 )
 def test_medal_link_mismatch_is_extracted(year_place, shown_year, target_year):
@@ -622,6 +631,15 @@ def test_medal_link_mismatch_is_extracted(year_place, shown_year, target_year):
         "[[Sommer-Paralympics 2020/Leichtathletik|Tokio 2021]]",
         # Likewise the Asian Games of 2022, held in 2023.
         "[[Asienspiele 2022/Leichtathletik|Hangzhou 2023]]",
+        # Chengdu, held in 2023. real: Shaun Maswanganyi
+        "[[Summer World University Games 2021/Leichtathletik|Chengdu 2023]]",
+        "[[Summer World University Games 2021|Chengdu 2021]]",
+        # Nairobi, held in 2021. real: Erwan Konaté
+        "[[Leichtathletik-U20-Weltmeisterschaften 2020|Nairobi 2021]]",
+        # Eugene, held in 2021. real: Katie Moon
+        "[[U.S. Olympic Trials 2020 (Leichtathletik)|Eugene 2021]]",
+        # Hanoi, held in 2022.
+        "[[Südostasienspiele 2021/Leichtathletik|Hanoi 2022]]",
         # Anchor years needn't be the event's. real: Josef Klik
         "[[Universiade#Vorläufer-Veranstaltungen vor 1959|Paris 1957]]",
         # real: Kellie Suttle (no shown year)
