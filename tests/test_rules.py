@@ -2035,6 +2035,67 @@ def test_medal_count_mismatch_compares_omitted_bronze_to_zero(
         assert "bronze 2 vs. 0" in message
 
 
+@pytest.mark.parametrize(
+    ("totals", "flagged"),
+    [
+        # Only the senior medal is counted.
+        ("0|1|0", False),
+        # All medals are counted.
+        ("2|1|1", False),
+        # Neither with nor without the junior medals.
+        ("1|1|0", True),
+        ("0|0|0", True),
+        # Gold only matches with the junior medals, bronze only without.
+        ("2|1|0", True),
+    ],
+)
+def test_medal_count_mismatch_accepts_totals_without_junior_medals(totals, flagged):
+    # Form of a real entry (Binnaz Uslu), with a junior bronze added.
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Crosslauf-Europameisterschaften"
+            "|Gold|Heringsdorf 2004|U20-Einzel|Bronze|Heringsdorf 2004|U20-Team"
+            "|Gold|San Giorgio su Legnano 2006|U23-Einzel"
+            "|Silber|Albufeira 2010|Einzel}}"
+        ),
+        "Medaillenspiegel": (
+            f"{{{{Medaillenspiegel|Crosslauf-Europameisterschaften|{totals}}}}}"
+        ),
+    }
+    assert ("medal_count_mismatch" in finding_ids(check(params))) is flagged
+
+
+def test_medal_count_mismatch_accepts_zero_totals_if_all_medals_are_junior_ones():
+    # Form of a real entry (Miliza Mirtschewa).
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Crosslauf-Europameisterschaften"
+            "|Silber|Samokow 2014|U23-Einzel}}"
+        ),
+        "Medaillenspiegel": (
+            "{{Medaillenspiegel|Crosslauf-Europameisterschaften|0|0|0}}"
+        ),
+    }
+    assert "medal_count_mismatch" not in finding_ids(check(params))
+
+
+@pytest.mark.parametrize(
+    ("entries", "totals"),
+    [
+        # Each medal needs an entry of its own.
+        ("|Gold|Doha 2019|100 und 200 m", "2|0|0"),
+        # The footnote breaks the template's display of the color.
+        ("|Bronze<ref>Nachgerückt</ref>|Doha 2019|100 m", "0|0|1"),
+    ],
+)
+def test_medal_count_mismatch_flags_malformed_medal_entries(entries, totals):
+    params = {
+        "medaillen": f"{{{{Medaillen Sommersport|Wo=Weltmeisterschaften{entries}}}}}",
+        "Medaillenspiegel": f"{{{{Medaillenspiegel|Weltmeisterschaften|{totals}}}}}",
+    }
+    assert "medal_count_mismatch" in finding_ids(check(params))
+
+
 def test_medal_count_mismatch_huge_digit_run_does_not_crash():
     # Python 3.11+'s int() refuses digit runs beyond a fixed length
     # (sys.get_int_max_str_digits(), 4300 by default) and raises
