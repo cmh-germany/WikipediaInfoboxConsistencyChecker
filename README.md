@@ -1199,7 +1199,14 @@ documented there keeps working.
   junior/youth/indoor/university-level results that were never meant to be
   in the summary table. Only competitions confirmed on both sides are
   compared, so a remaining count mismatch is a much stronger signal than
-  before and is kept at high severity. Missing counts are treated as 0:
+  before and is kept at high severity. Totals that leave out the junior
+  medals of a competition are accepted, too, if all three colors match that
+  way: a medal counts as a junior one if its discipline names the age class
+  (`U23-Team`, `Einzel Junioren`), which is common for cross-country
+  championships. Each medal needs an entry of its own, so one entry for
+  several medals (`100 und 200 m`) is reported, and so is a color with a
+  footnote (`Bronze<ref>...</ref>`), which the template can't display
+  correctly. Missing counts are treated as 0:
   `{{Medaillenspiegel|Olympische Spiele|1|0}}` declares one gold, no
   silver and no bronze. A call with only a category label and no counts
   is skipped because it may be unfinished. A declared total is read from the
@@ -1338,6 +1345,12 @@ both genuinely incomplete: a truncated last entry (`Bronze | Medellín
 forms such as `Kopf=`, a struck-through medal (`<s>Gold</s>`), a
 placing instead of a color (`Platz 5`) or a `|` inside a link aren't
 reported.
+
+**Junior medals in `medal_count_mismatch` (issue #183):** validated
+against all 15,471 articles on 27 December 2026. Of the 776
+findings, 38 (in 38 articles) were totals that leave out the U20 and U23
+medals, nearly all of cross-country championships. They are no longer
+reported, and no other finding changed.
 
 **`parameter_unknown`/`parameter_wrong_case` (issue #36):** validated
 against the same 1,473 cached articles (the first ones the API lists, not
