@@ -80,6 +80,9 @@ RULE_TITLES = {
     "deceased_but_living_person_category": (
         "Deceased but still in the living-people category"
     ),
+    "deceased_category_but_not_in_infobox": (
+        "Deceased according to the category, but not to the infobox"
+    ),
     "death_date_before_birth_date": "Death date before birth date",
     "birth_date_in_future": "Birth date in the future",
     "death_date_in_future": "Death date in the future",
@@ -388,6 +391,26 @@ def check_deceased_but_living_person_category(ctx: Context) -> list[Finding]:
             )
         ]
     return []
+
+
+def check_deceased_category_but_not_in_infobox(ctx: Context) -> list[Finding]:
+    """The counterpart of check_deceased_but_living_person_category. With
+    status "v", a missing death date is left to
+    check_status_deceased_without_death_date."""
+    if ctx.get("sterbedatum") or _status_code(ctx) == "v":
+        return []
+    category = next((c for c in ctx.categories if "Kategorie:Gestorben " in c), None)
+    if category is None:
+        return []
+    return [
+        Finding(
+            "deceased_category_but_not_in_infobox",
+            HIGH,
+            f"The article is in '{category}' (deceased), but the infobox has "
+            "neither a death date (sterbedatum) nor the status 'v'.",
+            params=["sterbedatum", "status"],
+        )
+    ]
 
 
 # ---------------------------------------------------------------------
@@ -1798,6 +1821,9 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     ),
     check_deceased_but_living_person_category: frozenset(
         {"deceased_but_living_person_category"}
+    ),
+    check_deceased_category_but_not_in_infobox: frozenset(
+        {"deceased_category_but_not_in_infobox"}
     ),
     check_dates_before_birth: frozenset(row[0] for row in _DATE_BEFORE_BIRTH_CHECKS),
     check_dates_in_future: frozenset(row[0] for row in _FUTURE_DATE_CHECKS),

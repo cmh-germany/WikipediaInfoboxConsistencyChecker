@@ -689,6 +689,7 @@ flagged:
 | `status_deceased_without_death_date` | high | Deceased status without a death date |
 | `status_code_wrong_case` | high | Status code in the wrong letter case |
 | `deceased_but_living_person_category` | high | Deceased but still in the living-people category |
+| `deceased_category_but_not_in_infobox` | high | Deceased according to the category, but not to the infobox |
 | `career_end_despite_active` | high | Career end given despite active status |
 | `career_end_before_national_squad` | high | Career end before national squad start |
 | `implausible_age_at_death` | high | Implausible age at death |
@@ -732,6 +733,11 @@ reported as `status_code_wrong_case`, because the infobox only knows the
 lowercase codes and shows `A` instead of `aktiv` (unless a death date is
 given, which hides the status). An uppercase letter that isn't a code in
 lowercase either (`X`) is an `invalid_status_code`.
+
+`deceased_category_but_not_in_infobox` reports an article in a category such
+as `Kategorie:Gestorben 2023` or `Kategorie:Gestorben im 20. Jahrhundert`
+whose infobox has neither a death date nor the status `v`. If only the death
+date is missing, `status_deceased_without_death_date` reports it instead.
 
 The infobox looks up `status`, a bare `nation` code and an unlinked
 `disziplin` as a whole, so a footnote after the value (`a<ref>...</ref>`,
@@ -1351,6 +1357,11 @@ by the tests only.
 in December 2026. No article is reported, so this rule is a safety net,
 too, and is covered by the tests only. That `A` is shown as is was checked
 by rendering it with the live `Vorlage:Status Sportler`.
+
+**`deceased_category_but_not_in_infobox` (issue #193):** validated against
+all 15,471 articles on 27 December 2026. Six articles
+are reported, all rightly, e.g. Greg Foster, whose infobox even has a place
+of death.
 
 **Footnotes in `status`, `nation` and `disziplin` (issue #156):** validated
 against 1,476 cached articles (the first ones the API lists, not a random
