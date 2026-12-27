@@ -919,6 +919,54 @@ def test_medal_counts_by_category_real_bolt(bolt_params):
     }
 
 
+@pytest.mark.parametrize(
+    "discipline",
+    [
+        # real: Binnaz Uslu, Karoline Bjerkeli Grøvdal, Hugo Hay
+        "U23-Einzel",
+        "U20 Einzel",
+        "U23-Team",
+        "U18-Mannschaft",
+        "Juniorinnen <small>Mannschaft</small>",
+        "Team (Juniorinnen)",
+        "Berglauf, Junioren",
+        "8087&nbsp;m (U23)",
+        "[[Crosslauf|U20-Team]]",
+        "Jugend",
+    ],
+)
+def test_medal_counts_by_category_seniors_only_leaves_out_junior_medals(discipline):
+    value = (
+        "{{Medaillen Sommersport|Wo=Crosslauf-Europameisterschaften"
+        f"|Gold|Heringsdorf 2004|{discipline}|Silber|Albufeira 2010|Einzel}}}}"
+    )
+    [seniors] = parse.medal_counts_by_category(value, seniors_only=True).values()
+    assert (seniors["gold"], seniors["silber"], seniors["bronze"]) == (0, 1, 0)
+    [everyone] = parse.medal_counts_by_category(value).values()
+    assert (everyone["gold"], everyone["silber"], everyone["bronze"]) == (1, 1, 0)
+
+
+@pytest.mark.parametrize(
+    "discipline",
+    [
+        "Einzel",
+        "4 × 100 m",
+        # A junior record can be set at a senior championship.
+        "86,56 m [[Datei:Rekord.svg|20px|Junioreneuroparekord]]",
+        "86,56 m (Juniorenweltrekord)",
+        # Only the text shown names the age class, not a link's target.
+        "[[Leichtathletik-U20-Weltrekorde|100 m]]",
+    ],
+)
+def test_medal_counts_by_category_seniors_only_keeps_senior_medals(discipline):
+    value = (
+        "{{Medaillen Sommersport|Wo=Weltmeisterschaften"
+        f"|Gold|Doha 2019|{discipline}}}}}"
+    )
+    [seniors] = parse.medal_counts_by_category(value, seniors_only=True).values()
+    assert seniors["gold"] == 1
+
+
 def test_medal_counts_by_category_huge_digit_param_name_does_not_crash():
     # Same class of bug as test_extract_medal_years_huge_digit_param_name_
     # does_not_crash, but going through medal_counts_by_category's own

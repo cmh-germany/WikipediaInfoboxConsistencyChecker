@@ -780,14 +780,35 @@ def _category_label_text(value):
     return " ".join(str(code).split())
 
 
-def medal_counts_by_category(value):
+# A discipline that names a junior age class ("U23-Team", "Einzel
+# Junioren"). A junior record ("Juniorenweltrekord") doesn't count, since
+# it can be set at a senior championship.
+_JUNIOR_DISCIPLINE_RE = re.compile(
+    r"\bU[ -]?(?:16|18|20|23)\b|\b(?:Junior|Jugend)(?!\w*rekord)", re.IGNORECASE
+)
+
+
+def _is_junior_discipline(discipline: str) -> bool:
+    """Whether the visible text of a medal's discipline names a junior age
+    class."""
+    text = html.unescape(_category_label_text(discipline))
+    return _JUNIOR_DISCIPLINE_RE.search(text) is not None
+
+
+def medal_counts_by_category(
+    value: str | None, *, seniors_only: bool = False
+) -> dict[str, dict[str, Any]]:
     """Groups individual medal entries from a 'medaillen' field by
     competition, using each {{Medaillen Sommersport|Wo=...}} call's 'Wo'
     argument as the category label (in practice, a single call never
     mixes entries from different competitions). Returns
     {category_key: {"label": str, "gold": n, "silber": n, "bronze": n}},
     where category_key is normalize_competition_name(label) and "label"
-    is the (cleaned) raw label, kept for display in messages."""
+    is the (cleaned) raw label, kept for display in messages.
+
+    With seniors_only, medals won in a junior age class (see
+    _is_junior_discipline) aren't counted. Their competition is still in
+    the result, with 0 medals if it has no others."""
     result: dict[str, dict[str, Any]] = {}
     if not value:
         return result
@@ -807,8 +828,11 @@ def medal_counts_by_category(value):
         )
         for i in range(0, len(positional) - 2, 3):
             color = str(positional[i].value).strip().lower()
-            if color in entry:
-                entry[color] += 1
+            if color not in entry:
+                continue
+            if seniors_only and _is_junior_discipline(str(positional[i + 2].value)):
+                continue
+            entry[color] += 1
     return result
 
 

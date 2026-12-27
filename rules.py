@@ -10,7 +10,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from parse import (
     MEDAL_YEAR_MAX,
@@ -1390,6 +1390,16 @@ def check_discipline_link(ctx: Context) -> list[Finding]:
 _MEDAL_COLORS = ("gold", "silber", "bronze")
 
 
+def _medal_count_diffs(actual: dict[str, Any], declared: dict[str, Any]) -> list[str]:
+    """The colors whose listed medals differ from the declared total, as
+    "gold 2 vs. 3". Totals that aren't a number are left out."""
+    return [
+        f"{color} {actual[color]} vs. {declared[color]}"
+        for color in _MEDAL_COLORS
+        if isinstance(declared[color], int) and actual[color] != declared[color]
+    ]
+
+
 def check_medal_count_mismatch(ctx):
     """Cross-checks the individual medal entries in 'medaillen' against
     the declared totals in 'Medaillenspiegel', competition by
@@ -1415,7 +1425,11 @@ def check_medal_count_mismatch(ctx):
     tiers), so this is kept at high rather than medium confidence. A
     declared total that isn't a number is left out of the comparison
     (medal_total_not_a_number reports it instead), so a placeholder like
-    "{{?}}" never poses as a declared 0 (issue #27)."""
+    "{{?}}" never poses as a declared 0 (issue #27).
+
+    Totals that leave out the junior medals of a competition ("U23-Team"
+    at the European Cross Country Championships) are correct as well, but
+    only if all colors match that way (issue #183)."""
     medaillen = ctx.get("medaillen")
     spiegel = ctx.get("Medaillenspiegel")
     if not medaillen or not spiegel:
@@ -1424,15 +1438,12 @@ def check_medal_count_mismatch(ctx):
     declared = medal_totals_by_category(spiegel)
     findings = []
     for key in sorted(set(actual) & set(declared)):
-        actual_entry = actual[key]
         declared_entry = declared[key]
-        diffs = [
-            f"{color} {actual_entry[color]} vs. {declared_entry[color]}"
-            for color in _MEDAL_COLORS
-            if isinstance(declared_entry[color], int)
-            and actual_entry[color] != declared_entry[color]
-        ]
+        diffs = _medal_count_diffs(actual[key], declared_entry)
         if not diffs:
+            continue
+        seniors = medal_counts_by_category(medaillen, seniors_only=True)
+        if not _medal_count_diffs(seniors[key], declared_entry):
             continue
         findings.append(
             Finding(
