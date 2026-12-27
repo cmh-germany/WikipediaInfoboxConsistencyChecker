@@ -656,6 +656,98 @@ def test_medal_link_without_clear_mismatch_is_not_extracted(year_place):
     assert parse.extract_medal_link_mismatches(value) == []
 
 
+@pytest.mark.parametrize(
+    ("heading", "year_place", "target"),
+    [
+        # real: Christina Hering
+        (
+            "Leichtathletik-U23-Europameisterschaften",
+            "[[Leichtathletik-Junioreneuropameisterschaften 2015|Tallinn 2015]]",
+            "Leichtathletik-Junioreneuropameisterschaften 2015",
+        ),
+        # real: Leigh Julius
+        (
+            "Commonwealth Games",
+            "[[Afrikaspiele 2007/Leichtathletik|Algier 2007]]",
+            "Afrikaspiele 2007",
+        ),
+        # real: Judith Korir
+        (
+            "[[Leichtathletik-Hallenweltmeisterschaften|Hallen-WM]]",
+            "[[Leichtathletik-Weltmeisterschaften_2022#Marathon|Eugene 2022]]",
+            "Leichtathletik-Weltmeisterschaften_2022",
+        ),
+        # Youth and junior championships are different ones. real: Nivea Smith
+        (
+            "Juniorenweltmeisterschaften",
+            "[[Leichtathletik-Jugendweltmeisterschaften 2007|Ostrava 2007]]",
+            "Leichtathletik-Jugendweltmeisterschaften 2007",
+        ),
+    ],
+)
+def test_medal_competition_mismatch_is_extracted(heading, year_place, target):
+    value = f"{{{{Medaillen Sommersport|Wo={heading}|Gold|{year_place}|800 m}}}}"
+    [mismatch] = parse.extract_medal_competition_mismatches(value)
+    assert mismatch.target == target
+
+
+@pytest.mark.parametrize(
+    ("heading", "year_place"),
+    [
+        ("Leichtathletik-WM", "[[Leichtathletik-Weltmeisterschaften 1987|Rom 1987]]"),
+        ("Olympia", "[[Olympische Sommerspiele 1988/Leichtathletik|Seoul 1988]]"),
+        # Former names of the same championship.
+        (
+            "U20-Europameisterschaften",
+            "[[Leichtathletik-Junioreneuropameisterschaften 2015|Eskilstuna 2015]]",
+        ),
+        (
+            "U18-Weltmeisterschaften",
+            "[[Leichtathletik-Jugendweltmeisterschaften 2007|Ostrava 2007]]",
+        ),
+        # Not a major championship on one side.
+        ("Universiade", "[[Summer World University Games 2021|Chengdu 2021]]"),
+        (
+            "Deutsche Meisterschaften",
+            "[[Leichtathletik-Weltmeisterschaften 1987|Rom 1987]]",
+        ),
+        ("Weltmeisterschaften", "[[Rom]] 1987"),
+        ("Weltmeisterschaften", "Rom 1987"),
+        # One of the links fits.
+        (
+            "Weltmeisterschaften",
+            "[[Leichtathletik-Europameisterschaften 1986|Stuttgart]], "
+            "[[Leichtathletik-Weltmeisterschaften 1987|Rom]]",
+        ),
+        # A footnote's link isn't the medal's.
+        (
+            "Weltmeisterschaften",
+            "Rom 1987<ref>[[Leichtathletik-Europameisterschaften 1986]]</ref>",
+        ),
+    ],
+)
+def test_matching_or_unknown_medal_competition_is_not_extracted(heading, year_place):
+    value = f"{{{{Medaillen Sommersport|Wo={heading}|Gold|{year_place}|800 m}}}}"
+    assert parse.extract_medal_competition_mismatches(value) == []
+
+
+def test_medal_competition_mismatch_skips_medals_after_a_misplaced_brace():
+    # real: Werner Günthör, shortened, with one wrong link added at the
+    # start. The first call isn't closed and the second one too early, so
+    # the last medal is formally an Olympic one.
+    value = """{{Medaillen Sommersport | Wo = Olympische Spiele
+| Bronze | [[Leichtathletik-Weltmeisterschaften 1987|Seoul 1988]] | 21,99 m
+{{Medaillen Sommersport | Wo = Hallenweltmeisterschaften
+| Silber | [[Leichtathletik-Hallenweltmeisterschaften 1987|Indianapolis]] | 21,61 m}}
+| Gold | [[Leichtathletik-Hallenweltmeisterschaften 1991|Sevilla 1991]] | 21,17 m}}"""
+    [mismatch] = parse.extract_medal_competition_mismatches(value)
+    assert mismatch.entry == "Bronze | Seoul 1988 | 21,99 m"
+
+
+def test_medal_competition_mismatch_without_medals():
+    assert parse.extract_medal_competition_mismatches("") == []
+
+
 def test_medal_link_mismatch_in_list_of_years():
     # Form of a real entry (Harald Schmid), with one target changed: each
     # link is compared with its own label.
