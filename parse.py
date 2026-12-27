@@ -1200,6 +1200,8 @@ def _has_second_date(note: str) -> bool:
     )
 
 
+# {{Alter|1990|12|16}}, which shows an age. Its arguments repeat the date.
+_AGE_TEMPLATE_RE = re.compile(r"\{\{\s*Alter\s*\|[^{}]*\}\}", re.IGNORECASE)
 # A note that is only a dash ("–", " / -"), the usual "no value" mark.
 _DASH_ONLY_RE = re.compile(r"[\s.,;:/()\[\]]*[-–—]+[\s.,;:/()\[\]]*")
 
@@ -1210,7 +1212,9 @@ def is_plain_note(text: str) -> bool:
     date or a placeholder ("oder 2.2.1991", "? unbekannt", "(Stand
     2018)", "/ k.A", "–"): it contains no year or day-and-month, no "?"
     and no placeholder word, and isn't just a dash. A date followed by
-    such a note is still just that date."""
+    such a note is still just that date. An {{Alter|1990|12|16}} counts as
+    the age it shows, not as the date in its arguments."""
+    text = _AGE_TEMPLATE_RE.sub("Alter", text)
     return (
         "?" not in text
         and not _has_second_date(text)

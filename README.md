@@ -833,7 +833,8 @@ Quelle)`), but not by a second date or a placeholder (`1.1.1990 oder
 2.2.1991`, `13.01.2017 (Stand 2018)`, `Sommer 2012 oder 2013`, `1990er
 ?`), which is reported. A note counts as a second date if it holds a
 year from 1800 to 2099 that isn't a distance, or a day and month; other
-numbers (`10:00 Uhr`, `Seite 123`, `800 m`) are fine. An approximate date
+numbers (`10:00 Uhr`, `Seite 123`, `800 m`) are fine, and so is an age
+(`16.12.1990 ({{Alter|1990|12|16}} Jahre)`). An approximate date
 may also be a span (`um 1914–1918`) or a decade (`ca. 1990er Jahre`), and its note, if in parentheses, may name
 years (`ca. 1990 (laut Quelle 1992)`), but still no placeholder. All
 date rules, these two checks and the exemptions read the same visible
@@ -1306,7 +1307,9 @@ date from the visible text (issue #141) didn't change a parsed date or
 a finding there either: apart from wikilinks, which were already
 resolved, only seven date values carry markup (a trailing `<ref ...
 />`, `<small>` or `&nbsp;`), and all of them were already read
-correctly.
+correctly. A scan of all 15,471 articles on 27 December 2026 showed one
+false positive, a numeric date followed by `{{Alter}}`, which is accepted
+since issue #185.
 
 **`career_end_in_future`/`national_squad_in_future`/`medal_year_in_future`
 (issue #139):** validated against the same 1,473 cached articles (427
