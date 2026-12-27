@@ -299,6 +299,40 @@ def test_death_date_before_birth_date_is_flagged():
     assert "death_date_before_birth_date" in finding_ids(check(params))
 
 
+@pytest.mark.parametrize(
+    ("category", "status"),
+    [
+        ("Kategorie:Gestorben 2023", "z"),  # real: Greg Foster
+        ("Kategorie:Gestorben 1992", ""),  # real: Gerda Gottlieb
+        # real: Paul Fischer (Leichtathlet)
+        ("Kategorie:Gestorben im 20. Jahrhundert", "z"),
+    ],
+)
+def test_deceased_category_but_not_in_infobox_is_flagged(category, status):
+    params = {"status": status} if status else {}
+    findings = check(params, categories=["Kategorie:Mann", category])
+    assert finding_ids(findings) == {"deceased_category_but_not_in_infobox"}
+    finding = finding_by_id(findings, "deceased_category_but_not_in_infobox")
+    assert finding.severity == "high"
+    assert category in finding.message
+
+
+@pytest.mark.parametrize(
+    ("params", "category"),
+    [
+        ({"sterbedatum": "23. April 2023", "status": "z"}, "Kategorie:Gestorben 2023"),
+        # Only the date is missing, which another rule reports.
+        ({"status": "v"}, "Kategorie:Gestorben 2023"),
+        ({"status": "verstorben"}, "Kategorie:Gestorben 2023"),
+        ({"status": "z"}, "Kategorie:Geboren 1958"),
+        ({"status": "z"}, "Kategorie:Lebende Personen"),
+    ],
+)
+def test_death_in_infobox_or_no_deceased_category_no_finding(params, category):
+    findings = check(params, categories=[category])
+    assert "deceased_category_but_not_in_infobox" not in finding_ids(findings)
+
+
 def test_birth_date_in_future_is_flagged():
     params = {"geburtstag": "2099-01-01"}
     assert "birth_date_in_future" in finding_ids(check(params))
