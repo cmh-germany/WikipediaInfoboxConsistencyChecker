@@ -1313,6 +1313,59 @@ def test_height_huge_digit_run_does_not_crash():
     assert "height_not_numeric" in finding_ids(check(params))
 
 
+@pytest.mark.parametrize(
+    ("groesse", "gewicht", "bmi"),
+    [
+        ("192", "30", 8),  # real: Tejinder Pal Singh
+        ("172", "192", 65),  # real: Sviatlana Sudak
+        ("182<ref>[[World Athletics]]</ref>", "181 kg", 55),
+        # Just outside the limits of 12 and 50.
+        ("200", "47", 12),
+        ("200", "201", 50),
+    ],
+)
+def test_height_weight_combination_implausible_is_flagged(groesse, gewicht, bmi):
+    findings = check({"groesse": groesse, "gewicht": gewicht})
+    assert finding_ids(findings) == {"height_weight_combination_implausible"}
+    finding = finding_by_id(findings, "height_weight_combination_implausible")
+    assert finding.severity == "high"
+    assert finding.params == ["groesse", "gewicht"]
+    assert f"(body mass index {bmi})" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("groesse", "gewicht"),
+    [
+        # Extreme, but possible. real: Levern Spencer, Eldred Henry
+        ("179", "48"),
+        ("196", "180"),
+        # Exactly at the limits.
+        ("200", "48"),
+        ("200", "200"),
+        ("192", ""),
+        ("", "30"),
+    ],
+)
+def test_height_weight_combination_plausible_no_finding(groesse, gewicht):
+    params = {"groesse": groesse, "gewicht": gewicht}
+    assert check({name: value for name, value in params.items() if value}) == []
+
+
+@pytest.mark.parametrize(
+    ("groesse", "gewicht", "rule_id"),
+    [
+        ("19", "80", "height_implausible"),
+        ("185", "665", "weight_implausible"),  # real: Ramasamy Subramaniam
+        ("185", "9" * 5000, "weight_not_numeric"),  # robustness
+    ],
+)
+def test_height_weight_combination_skips_values_reported_alone(
+    groesse, gewicht, rule_id
+):
+    findings = check({"groesse": groesse, "gewicht": gewicht})
+    assert finding_ids(findings) == {rule_id}
+
+
 def test_height_weight_real_bolt_plausible_no_finding(bolt_params):
     findings = check(bolt_params)
     ids = finding_ids(findings)
