@@ -696,6 +696,7 @@ flagged:
 | `medal_year_in_future` | high | Medal year in the future |
 | `medal_before_birth` | high | Medal year before birth |
 | `height_implausible` / `weight_implausible` | high | Implausible height/weight |
+| `height_weight_combination_implausible` | high | Height and weight that are impossible together |
 | `image_missing` | high | Image file that doesn't exist |
 | `nation_code_unknown` | high | Unknown nation code |
 | `nation_code_wrong_case` | high | Nation code in the wrong letter case |
@@ -750,6 +751,13 @@ template (`{{FN|...}}`, `{{#tag:ref|...}}`, ...) or a comment is ignored,
 while a decimal comma is reported with or without a footnote after it
 (`1,85<ref>...</ref>`). A comma in other visible text after the number
 (`185 <small>(2019, laut Verband)</small>`) still counts.
+
+`height_weight_combination_implausible` reports a height and a weight that
+are plausible on their own, but not for the same person (`192` cm and `30`
+kg): their body mass index is below 12 or above 50. If one of the values is
+already reported as implausible by itself, the combination isn't checked.
+The limits are wide on purpose, so a less obvious typo isn't reported (see
+issue #196).
 
 `infobox_braces_unbalanced` reports an infobox whose `{{` and `}}` don't
 match up. The message says which of two cases it is and quotes the place:
@@ -1387,6 +1395,11 @@ cases was checked by rendering examples with the live template.
 articles cached by then (the first ones the API lists, not a random
 sample) in December 2026. Each has exactly one infobox, so no article is
 reported: this rule is a safety net as well, covered by the tests only.
+
+**`height_weight_combination_implausible` (issue #194):** validated against
+all 15,471 articles on 27 December 2026. Of the 5,929
+articles with a plausible height and weight, four are reported, with a body
+mass index of 8, 55, 64 and 65. The others range from 13.5 to 46.9.
 
 **`parameter_duplicated` (issue #102):** validated against the same 1,473
 cached articles (the first ones the API lists, not a random sample) in
