@@ -524,6 +524,10 @@ _POSTPONED_EVENTS = {
     "olympische spiele 2020": 2021,
     "sommer-paralympics 2020": 2021,
     "asienspiele 2022": 2023,
+    "südostasienspiele 2021": 2022,
+    "summer world university games 2021": 2023,
+    "leichtathletik-u20-weltmeisterschaften 2020": 2021,
+    "u.s. olympic trials 2020": 2021,
 }
 
 
