@@ -102,6 +102,9 @@ RULE_TITLES = {
     "weight_not_numeric": "Weight is not a plain number",
     "height_implausible": "Implausible height",
     "weight_implausible": "Implausible weight",
+    "height_weight_combination_implausible": (
+        "Height and weight that are impossible together"
+    ),
     "infobox_braces_unbalanced": "Unbalanced braces in the infobox",
     "infobox_multiple": "More than one infobox in the article",
     "parameter_unknown": "Unknown parameter name",
@@ -831,6 +834,14 @@ def check_national_squad_before_birth(ctx):
 # ---------------------------------------------------------------------
 
 
+# Plausible on their own, inclusive.
+_HEIGHT_RANGE_CM = (100, 250)
+_WEIGHT_RANGE_KG = (30, 250)
+# Plausible body mass index (kg/m²). Wide on purpose: real athletes range
+# from about 15 (marathon runners) to 47 (shot putters).
+_BMI_RANGE = (12, 50)
+
+
 def _metres_as_centimetres(text: str) -> int | None:
     """The whole centimetres of a height that starts like one in metres
     ("1.79", "1.8 m" -> 179, 180), None for anything else. Built from the
@@ -848,9 +859,9 @@ def check_height_weight_plausibility(ctx: Context) -> list[Finding]:
     number ("185<ref>... abgerufen am 3. Mai 2019</ref>") often has a
     comma, which is no decimal comma in the value."""
     findings = []
-    for field_name, label, unit, lo, hi in (
-        ("groesse", "height", "cm", 100, 250),
-        ("gewicht", "weight", "kg", 30, 250),
+    for field_name, label, unit, (lo, hi) in (
+        ("groesse", "height", "cm", _HEIGHT_RANGE_CM),
+        ("gewicht", "weight", "kg", _WEIGHT_RANGE_KG),
     ):
         raw = ctx.get(field_name)
         if not raw:
@@ -929,6 +940,37 @@ def check_height_weight_plausibility(ctx: Context) -> list[Finding]:
                 )
             )
     return findings
+
+
+def _plausible_number(value: str, bounds: tuple[int, int]) -> int | None:
+    """The number value starts with if it is within bounds. Anything else is
+    None and left to check_height_weight_plausibility."""
+    if not (m := re.match(r"\d{1,3}(?!\d)", value)):
+        return None
+    number = int(m.group())
+    return number if bounds[0] <= number <= bounds[1] else None
+
+
+def check_height_weight_combination(ctx: Context) -> list[Finding]:
+    """Flags a height and a weight that are plausible on their own but not
+    for the same person (192 cm and 30 kg), so one of them is a typo."""
+    height = _plausible_number(ctx.get("groesse"), _HEIGHT_RANGE_CM)
+    weight = _plausible_number(ctx.get("gewicht"), _WEIGHT_RANGE_KG)
+    if height is None or weight is None:
+        return []
+    bmi = weight / (height / 100) ** 2
+    if _BMI_RANGE[0] <= bmi <= _BMI_RANGE[1]:
+        return []
+    return [
+        Finding(
+            "height_weight_combination_implausible",
+            HIGH,
+            f"groesse={height} cm and gewicht={weight} kg are impossible together "
+            f"(body mass index {bmi:.0f}).",
+            params=["groesse", "gewicht"],
+            note="One of the two values is likely a typo.",
+        )
+    ]
 
 
 def check_infobox_braces(ctx: Context) -> list[Finding]:
@@ -1816,6 +1858,9 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
         f"{label}_{kind}"
         for label in ("height", "weight")
         for kind in ("comma_format", "not_numeric", "implausible")
+    ),
+    check_height_weight_combination: frozenset(
+        {"height_weight_combination_implausible"}
     ),
     check_infobox_braces: frozenset({"infobox_braces_unbalanced"}),
     check_multiple_infoboxes: frozenset({"infobox_multiple"}),
