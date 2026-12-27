@@ -1307,6 +1307,7 @@ def test_numeric_date_none_without_plain_numeric_date(value):
         "13.01.2017, Halle",
         "13.01.2017 Stand",
         "13.01.2017 (Stand) (Halle)",
+        "13.01.2017 ({{Alter|2017|1|13}} Jahre)",
     ],
 )
 def test_numeric_date_allows_a_plain_note(value):
@@ -1361,6 +1362,15 @@ def test_numeric_date_leading_only_ignores_the_rest(value):
         ("(Stand 2018)", False),
         ("(2018-Bericht)", False),
         ("(Stand 1799)", True),
+        # {{Alter}} shows an age, so its arguments aren't a second date.
+        ("({{Alter|1990|12|16}} Jahre)", True),
+        ("({{ alter |1990|12|16}})", True),
+        ("– {{Alter|1990|12|16}}", True),
+        # What stands next to it still counts, and so do other templates.
+        ("({{Alter|1990|12|16}} Jahre, Stand 2018)", False),
+        ("({{Alter|1990|12|16}}) oder 2.2.1991", False),
+        ("({{Alter|1990|12|16}} ?)", False),
+        ("({{Altersklasse|1990}})", False),
     ],
 )
 def test_is_plain_note(text, expected):

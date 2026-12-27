@@ -620,6 +620,8 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         # Review round 3 of #140: a ref nested in another tag.
         ("karriereende", "2004 <small><ref>Bericht vom 31. Juni 2005</ref></small>"),
         ("update", "13.01.2017 <small><!-- 31.02.2017 --></small>"),
+        # The age after a date. real: Carolin Paesler
+        ("geburtstag", "16.12.1990 ({{Alter|1990|12|16}} Jahre)"),
     ],
 )
 def test_date_values_legitimate_forms_no_finding(field_name, value):
@@ -674,6 +676,10 @@ def test_date_values_legitimate_forms_no_finding(field_name, value):
         # Review 7 of #140: still reported after a decade with a prefix.
         ("karriereende", "ca. 1990er ?"),
         ("karriereende", "um 1990er oder 2005"),
+        # An age doesn't hide a second date.
+        ("geburtstag", "16.12.1990 ({{Alter|1990|12|16}} Jahre) oder 1991"),
+        # A birthday should at least name the year. real: Gabriel M’Boa
+        ("geburtstag", "20. Jahrhundert"),
     ],
 )
 def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):
