@@ -20,6 +20,7 @@ from parse import (
     extract_implausible_medal_years,
     extract_incomplete_medal_entries,
     extract_linked_medal_events,
+    extract_medal_competition_mismatches,
     extract_medal_link_mismatches,
     extract_medal_years,
     extract_template_names,
@@ -115,6 +116,7 @@ RULE_TITLES = {
     "medal_total_not_a_number": "Medal total is not a number",
     "medal_year_implausible": "Implausible medal year",
     "medal_link_year_mismatch": "Medal link leads to a different year",
+    "medal_link_competition_mismatch": "Medal link leads to a different championship",
     "medal_entry_incomplete": "Incomplete medal entry",
     "medal_event_link_without_logo": "Linked competition name hides the logo",
     "medal_year_in_future": "Medal year in the future",
@@ -1529,6 +1531,35 @@ def check_medal_link_year_mismatch(ctx: Context) -> list[Finding]:
     ]
 
 
+def check_medal_link_competition_mismatch(ctx: Context) -> list[Finding]:
+    """Flags medals listed under one major championship but linked to
+    another, typically copied from another medal. Medium, since either the
+    heading or the link may be the wrong one. One finding per article, like
+    medal_link_year_mismatch."""
+    mismatches = extract_medal_competition_mismatches(ctx.get("medaillen"))
+    if not mismatches:
+        return []
+    descriptions = "; ".join(
+        f"'{m.entry}' is listed under '{m.heading}' but links to '{m.target}'"
+        for m in mismatches
+    )
+    subject = (
+        f"Medal entry {descriptions}"
+        if len(mismatches) == 1
+        else f"{len(mismatches)} medal entries link to another championship than "
+        f"they are listed under: {descriptions}"
+    )
+    return [
+        Finding(
+            "medal_link_competition_mismatch",
+            MEDIUM,
+            f"{subject}.",
+            params=["medaillen"],
+            note="Either the link or the competition above the medal is likely wrong.",
+        )
+    ]
+
+
 _MEDAL_ENTRY_PARTS = ("color", "year/place", "discipline")
 
 
@@ -1830,6 +1861,9 @@ CHECK_RULE_IDS: dict[Callable[[Context], list[Finding]], frozenset[str]] = {
     check_medal_total_not_a_number: frozenset({"medal_total_not_a_number"}),
     check_medal_year_implausible: frozenset({"medal_year_implausible"}),
     check_medal_link_year_mismatch: frozenset({"medal_link_year_mismatch"}),
+    check_medal_link_competition_mismatch: frozenset(
+        {"medal_link_competition_mismatch"}
+    ),
     check_medal_entry_incomplete: frozenset({"medal_entry_incomplete"}),
     check_medal_event_link_without_logo: frozenset({"medal_event_link_without_logo"}),
     check_medal_year_in_future: frozenset({"medal_year_in_future"}),

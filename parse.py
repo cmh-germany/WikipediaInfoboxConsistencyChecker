@@ -812,6 +812,97 @@ def medal_counts_by_category(value):
     return result
 
 
+# The championships and games medals are compared for, as
+# normalize_competition_name keys. Only these: most other names have
+# several spellings that would look like different competitions.
+_MAJOR_CHAMPIONSHIP_RE = re.compile(
+    r"(?:hallen|crosslauf|u18|u20|u23)?"
+    r"(?:welt|europa|asien|afrika|südamerika|ozeanien)meisterschaften"
+    r"|olympischespiele|asienspiele|afrikaspiele|südamerikaspiele"
+    r"|panamerikanischespiele|commonwealthgames|universiade|mittelmeerspiele"
+    r"|südostasienspiele|zentralamerikaundkaribikspiele"
+)
+# Former names of the age-group championships.
+_AGE_GROUP_NAMES = {"jugend": "u18", "junioren": "u20"}
+_AGE_GROUP_RE = re.compile("|".join(_AGE_GROUP_NAMES))
+
+
+def _major_championship(name: str) -> str | None:
+    """The key of a major championship named by a heading or an article
+    title ("Leichtathletik-Jugendweltmeisterschaften 2007" ->
+    "u18weltmeisterschaften"), or None for any other name."""
+    without_year = re.sub(r"\d{4}", "", name.replace("_", " "))
+    key = _AGE_GROUP_RE.sub(
+        lambda m: _AGE_GROUP_NAMES[m.group()],
+        normalize_competition_name(without_year),
+        count=1,
+    )
+    return key if _MAJOR_CHAMPIONSHIP_RE.fullmatch(key) else None
+
+
+@dataclass(frozen=True)
+class MedalCompetitionMismatch:
+    """A medal listed under one major championship but linked to another."""
+
+    entry: str  # "Gold | Tallinn 2015 | 800 m"
+    heading: str  # the visible "Wo=" text
+    target: str  # the linked article
+
+
+def _linked_championships(year_place: Any) -> dict[str, str]:
+    """{key: article title} of the major championships a medal links to,
+    also through one of their subpages or sections."""
+    linked: dict[str, str] = {}
+    for link in _visible_wikilinks(year_place):
+        target = re.split(r"[/#]", _plain_text(link.title))[0].strip()
+        if key := _major_championship(target):
+            linked.setdefault(key, target)
+    return linked
+
+
+def extract_medal_competition_mismatches(value: str) -> list[MedalCompetitionMismatch]:
+    """The medals whose year/place links to another major championship than
+    the "Wo=" of their call names.
+
+    The medals after a nested {{Medaillen Sommersport}} are skipped: there,
+    a "}}" is misplaced, so they only formally belong to the outer call.
+    Readers see them under the nested call's heading."""
+    mismatches: list[MedalCompetitionMismatch] = []
+    if not value:
+        return mismatches
+    for tmpl in mwparserfromhell.parse(value).filter_templates(recursive=True):
+        if not _is_medal_call(tmpl) or not tmpl.has("Wo"):
+            continue
+        heading = _category_label_text(str(tmpl.get("Wo").value))
+        if (key := _major_championship(heading)) is None:
+            continue
+        positional = _positional_params(tmpl)
+        for i in range(0, len(positional) - 2, 3):
+            entry = positional[i : i + 3]
+            linked = _linked_championships(entry[1].value)
+            if linked and key not in linked:
+                shown = " | ".join(_shown_medal_value(param.value) for param in entry)
+                target = next(iter(linked.values()))
+                mismatches.append(MedalCompetitionMismatch(shown, heading, target))
+            if any(_contains_medal_call(param.value) for param in entry):
+                break
+    return mismatches
+
+
+def _is_medal_call(tmpl: Any) -> bool:
+    return _normalize_template_name(tmpl.name) == "medaillen sommersport"
+
+
+def _contains_medal_call(code: Any) -> bool:
+    return any(_is_medal_call(t) for t in code.filter_templates(recursive=True))
+
+
+def _shown_medal_value(code: Any) -> str:
+    """The text of a medal's value, up to a call nested in it by mistake."""
+    before_call = str(code).partition("{{Medaillen")[0]
+    return _shown_text(mwparserfromhell.parse(before_call))
+
+
 def _leading_int(text: str) -> int | None:
     """Parses the leading run of digits in text as an int, or returns
     None if there isn't one. Guards against Python 3.11+'s int()

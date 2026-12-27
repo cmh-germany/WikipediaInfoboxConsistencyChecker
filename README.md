@@ -703,6 +703,7 @@ flagged:
 | `career_end_before_medal` | medium | Career end before the most recent medal year |
 | `medal_year_implausible` | medium | Implausible medal year |
 | `medal_link_year_mismatch` | medium | Medal link leads to a different year |
+| `medal_link_competition_mismatch` | medium | Medal link leads to a different championship |
 | `medal_entry_incomplete` | medium | Incomplete medal entry |
 | `discipline_link_unknown` | medium | Unknown discipline link |
 | `infobox_multiple` | medium | More than one infobox in the article |
@@ -1166,6 +1167,17 @@ documented there keeps working.
   instead of where it's missing. A truncated last entry is also left
   out of the other medal rules, while an entry with an empty value
   still counts for them. Only the `medaillen` field is checked.
+* `medal_link_competition_mismatch` compares the championship a medal is
+  listed under (`Wo=`) with the one its "Jahr Ort" value links to, e.g.
+  `[[Leichtathletik-Junioreneuropameisterschaften 2015|Tallinn 2015]]`
+  under `U23-Europameisterschaften`. It only knows the major ones: the
+  Olympics, world and continental championships (also indoor,
+  cross-country, U18, U20 and U23) and the large multi-sport games. If
+  either side is another competition, the medal is skipped, since many
+  competitions have several names. Whether the place or the discipline
+  fits isn't checked. If a `}}` is misplaced so that a call contains the
+  next one, the medals after the inner call are skipped, because readers
+  still see them under the right heading (see issue #196).
 * `medal_event_link_without_logo` only reports a `Wo=` value that is
   exactly one link to a page whose title is a name with a logo in
   `Vorlage:Medaillen Sommersport`, and only if the plain name shows the
@@ -1390,6 +1402,13 @@ since the text shown would change: mostly to the current name of a
 competition (`Junioreneuropameisterschaften` to
 "U20-Europameisterschaften"), sometimes to a wrong one
 (`DDR-Meisterschaften` to "Deutsche Meisterschaften").
+
+**`medal_link_competition_mismatch` (issue #192):** validated against all
+15,471 articles on 27 December 2026. 67 medals in 63
+articles are reported, all reviewed by hand: the heading and the link name
+different championships in each of them, most often the U20 and U23
+European Championships. In another 27,900 medals or so, both name the same
+one.
 
 **`image_missing` (issue #38):** validated against the same 1,473 cached
 articles (the first ones the API lists, not a random sample) in December

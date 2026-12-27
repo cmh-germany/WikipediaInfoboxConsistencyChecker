@@ -2294,6 +2294,38 @@ def test_several_implausible_medal_years_in_one_finding():
     assert findings[0].message.startswith("Medal entry years 2105, 1799 are not")
 
 
+def test_medal_link_competition_mismatch_is_flagged():
+    # real: Jeremiah Azu, whose two indoor medals of 2025 are mixed up.
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Hallenweltmeisterschaften|Gold"
+            "|[[Leichtathletik-Halleneuropameisterschaften 2025|Nanjing 2025]]|60 m}}"
+            "{{Medaillen Sommersport|Wo=Halleneuropameisterschaften|Gold"
+            "|[[Leichtathletik-Hallenweltmeisterschaften 2025|Apeldoorn 2025]]|60 m}}"
+        )
+    }
+    findings = check(params)
+    assert finding_ids(findings) == {"medal_link_competition_mismatch"}
+    finding = finding_by_id(findings, "medal_link_competition_mismatch")
+    assert finding.severity == "medium"
+    assert finding.params == ["medaillen"]
+    assert finding.message.startswith("2 medal entries link to another championship")
+    assert (
+        "'Gold | Nanjing 2025 | 60 m' is listed under 'Hallenweltmeisterschaften' "
+        "but links to 'Leichtathletik-Halleneuropameisterschaften 2025'"
+    ) in finding.message
+
+
+def test_medal_link_competition_matching_no_finding():
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Hallenweltmeisterschaften|Gold"
+            "|[[Leichtathletik-Hallenweltmeisterschaften 2025|Nanjing 2025]]|60 m}}"
+        )
+    }
+    assert check(params) == []
+
+
 def test_medal_link_year_mismatch_is_flagged():
     # real: Sara Simeoni
     params = {
