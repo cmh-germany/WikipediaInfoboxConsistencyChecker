@@ -572,10 +572,8 @@ def test_check_passes_target_through_unmodified_url(monkeypatch):
 # --scan-only flags given with --check are ignored, with one warning line.
 SCAN_ONLY_FLAG_ARGS = {
     "--limit": ["--limit", "5"],
-    "--output": ["--output", "athletes.html"],
     "--no-cache": ["--no-cache"],
     "--overwrite-cache": ["--overwrite-cache"],
-    "--open": ["--open"],
 }
 
 
@@ -613,16 +611,14 @@ def test_check_warns_about_each_scan_only_flag(monkeypatch, capsys, flag):
 
 
 def test_check_lists_multiple_scan_only_flags_in_one_warning(monkeypatch, capsys):
-    _run_main_with_check_stub(
-        monkeypatch, ["--output", "athletes.html", "--open", "--limit", "5"]
-    )
+    _run_main_with_check_stub(monkeypatch, ["--limit", "5", "--no-cache"])
     warnings = [
         line
         for line in capsys.readouterr().err.splitlines()
         if line.startswith("Warning:")
     ]
     assert len(warnings) == 1
-    assert "--limit, --output, --open" in warnings[0]
+    assert "--limit, --no-cache" in warnings[0]
 
 
 def test_check_without_scan_only_flags_prints_no_warning(monkeypatch, capsys):
@@ -636,40 +632,20 @@ def test_check_without_scan_only_flags_prints_no_warning(monkeypatch, capsys):
 
 def test_check_warning_keeps_run_check_exit_code(monkeypatch):
     exit_code, _, _ = _run_main_with_check_stub(
-        monkeypatch, ["--open"], exit_code=main.EXIT_FINDINGS
+        monkeypatch, ["--limit", "5"], exit_code=main.EXIT_FINDINGS
     )
     assert exit_code == main.EXIT_FINDINGS
 
 
-def test_check_ignores_unwritable_output_path(monkeypatch, tmp_path):
-    # --output is ignored with --check, so a bad path mustn't abort the
-    # check with an --output error.
-    missing_dir_path = str(tmp_path / "missing" / "report.html")
+def test_check_only_warns_about_invalid_scan_only_flags(monkeypatch, capsys):
+    # The conflicting cache flags are irrelevant to a single check.
     exit_code, check_calls, _ = _run_main_with_check_stub(
-        monkeypatch, ["--output", missing_dir_path]
+        monkeypatch, ["--no-cache", "--overwrite-cache"]
     )
-    assert exit_code == main.EXIT_OK
-    assert len(check_calls) == 1
-
-
-@pytest.mark.parametrize(
-    ("extra_args", "flags"),
-    [
-        (["--output", ""], "--output"),
-        (["--output", " "], "--output"),
-        (["--no-cache", "--overwrite-cache"], "--no-cache, --overwrite-cache"),
-    ],
-)
-def test_check_only_warns_about_invalid_scan_only_flags(
-    monkeypatch, capsys, extra_args, flags
-):
-    # Arguments --scan rejects are ignored with --check, so they only
-    # get the usual warning instead of an error.
-    exit_code, check_calls, _ = _run_main_with_check_stub(monkeypatch, extra_args)
     err = capsys.readouterr().err
     assert exit_code == main.EXIT_OK
     assert len(check_calls) == 1
-    assert f"Warning: ignoring {flags} (--scan only)" in err
+    assert "Warning: ignoring --no-cache, --overwrite-cache (--scan only)" in err
 
 
 @pytest.mark.parametrize(
@@ -708,7 +684,9 @@ def test_check_json_path_error_is_not_preceded_by_scan_only_warning(
     # usage error isn't muddled by a hint about unrelated flags.
     missing_dir_path = str(tmp_path / "missing" / "out.json")
     with pytest.raises(SystemExit) as exc_info:
-        _run_main_with_check_stub(monkeypatch, ["--open", "--json", missing_dir_path])
+        _run_main_with_check_stub(
+            monkeypatch, ["--limit", "5", "--json", missing_dir_path]
+        )
     assert exc_info.value.code == 2
     err = capsys.readouterr().err
     assert "--json:" in err
@@ -740,8 +718,8 @@ def test_scan_with_scan_only_flags_prints_no_warning(monkeypatch, capsys, left_o
 
 
 def test_scan_without_output_still_defaults_to_report_html(monkeypatch):
-    # --output defaults to None (so --check can detect it); --scan must
-    # still resolve that to report.html, also for a bare --json.
+    # Plain --check has no HTML report; --scan still defaults to
+    # report.html, also for a bare --json.
     monkeypatch.setattr(sys, "argv", ["main.py", "--scan", "--json"])
     calls: dict[str, Any] = {}
     monkeypatch.setattr(main, "run_scan", lambda **kw: calls.update(kw) or 0)

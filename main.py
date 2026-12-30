@@ -6,19 +6,20 @@ Two modes:
       Scans all Wikipedia articles that embed the template and
       generates an HTML report.
 
-  python main.py --check <article_title|URL|local_file>
+  python main.py --check <article_title|URL|local_file> [--output PATH] [--open]
       Checks a single article or a local wikitext file (e.g. a draft)
-      and prints the findings directly to the console.
+      and prints the findings directly to the console. Writes an HTML
+      report only with --output or --open (the latter defaults to report.html).
 
 Both modes accept --fail-on SEVERITY, --disable-rule RULE_ID[,...],
 --include-suppressed and --json [PATH]. The --scan-only flags (--limit,
---output, --no-cache, --overwrite-cache, --open) are ignored by --check,
-with a warning on stderr.
+--no-cache, --overwrite-cache) are ignored by --check, with a warning on
+stderr.
 
 --json [PATH] additionally writes the results as machine-readable JSON
 (see json_report.py) to PATH, or to stdout if PATH is "-". Without a
-PATH it goes next to the HTML report (report.json) with --scan, and to
-stdout with --check. Whenever JSON goes to stdout, all other console
+PATH it goes next to the HTML report (report.json) when one is written,
+and to stdout otherwise. Whenever JSON goes to stdout, all other console
 output goes to stderr, so stdout carries exactly one JSON document.
 
 --fail-on SEVERITY (default: low, i.e. everything) hides findings
@@ -62,7 +63,7 @@ EXIT_ERROR = 2
 # Fail on any finding unless told otherwise (--fail-on none).
 DEFAULT_FAIL_ON: str | None = rules.LOW
 
-# Where --scan writes the HTML report unless --output says otherwise.
+# Where --scan (or --check --open) writes HTML unless --output says otherwise.
 DEFAULT_REPORT_PATH = "report.html"
 
 # --json PATH value meaning "standard output".
@@ -213,19 +214,21 @@ def _check_output_path(path):
     return None
 
 
-def _json_destination(value: Any, *, scan: bool, output: str) -> str | None:
-    """Resolves --json to a file path or JSON_STDOUT (None if --json
-    wasn't given). A bare --json puts the JSON next to the HTML report
-    with --scan (report.html -> report.json); --check has no report
-    file, so it prints the JSON instead, like its other output."""
+def _json_destination(value: Any, *, output: str | None) -> str | None:
+    """A bare --json writes next to the HTML report when one is being
+    written (report.html -> report.json), or prints JSON otherwise."""
     if value is None:
         return None
     if value is _JSON_DEFAULT:
-        return str(Path(output).with_suffix(".json")) if scan else JSON_STDOUT
+        return (
+            str(Path(output).with_suffix(".json"))
+            if output is not None
+            else JSON_STDOUT
+        )
     return value
 
 
-def _check_json_path(path: str, *, scan: bool, output: str) -> str | None:
+def _check_json_path(path: str, *, output: str | None) -> str | None:
     """Pre-flight check for a --json file path, like _check_output_path
     for --output, plus a guard against overwriting the HTML report (e.g.
     `--output results.json --json` would otherwise resolve both to the
@@ -235,12 +238,37 @@ def _check_json_path(path: str, *, scan: bool, output: str) -> str | None:
             "the path must not be empty -- give a file name, or '-' to "
             "print the JSON to the console"
         )
-    if scan and Path(path).resolve() == Path(output).resolve():
+    if output is not None and _same_path(path, output):
         return (
             f"'{path}' is also the HTML report's path (--output) -- give a "
             "different file name for the JSON"
         )
     return _check_output_path(path)
+
+
+def _same_path(first: str | Path, second: str | Path) -> bool:
+    """Also recognize aliases of an existing file, including hard links."""
+    if Path(first).resolve() == Path(second).resolve():
+        return True
+    try:
+        return Path(first).samefile(second)
+    except OSError:
+        return False
+
+
+def _check_report_destination(path: str, target: str) -> str | None:
+    """Protect the local draft and the suppressions file from being replaced
+    by an exported report, including paths that resolve to the same file."""
+    if os.path.isfile(target) and _same_path(path, target):
+        return (
+            f"'{path}' is also the draft file being checked -- "
+            "give a different file name"
+        )
+    if _same_path(path, suppress.default_path()):
+        return (
+            f"'{path}' is also the suppressions.json file -- give a different file name"
+        )
+    return None
 
 
 def _write_json(
@@ -449,15 +477,21 @@ def run_check(
     session=None,
     finding_filter: rules.FindingFilter | None = None,
     json_output: json_report.JsonOutput | None = None,
+    *,
+    output: str | None = None,
+    open_output: bool = False,
 ) -> int:
     """Checks a single article (title/URL) or local wikitext file and
     prints the findings `finding_filter` keeps (default: all) to the
     console, minus suppressed ones (see suppress.py), and also writes
-    them as JSON to `json_output` if given. Returns a process exit
-    code: EXIT_ERROR if the suppressions file is broken, the
-    target/template couldn't be resolved or the JSON couldn't be
-    written, else EXIT_FINDINGS if the filter's `fail_on` is set and a
-    kept, unsuppressed finding reaches that severity, else EXIT_OK."""
+    them as JSON to `json_output` if given. Writes the same HTML report
+    as --scan if `output` or `open_output` is given. Returns EXIT_ERROR
+    if the suppressions file is broken, the target/template couldn't
+    be resolved or a report couldn't be written, else EXIT_FINDINGS if
+    the filter's `fail_on` is set and a kept, unsuppressed finding reaches
+    that severity, else EXIT_OK."""
+    if open_output and output is None:
+        output = DEFAULT_REPORT_PATH
     session = session or fetch.get_session()
     finding_filter = finding_filter or rules.FindingFilter()
     store = _load_suppressions()
@@ -466,7 +500,8 @@ def run_check(
     skipped = _skipped_rules(finding_filter, store)
 
     print(f"Checking '{_sanitize_console_text(target)}' ...")
-    if filter_note := _describe_filter(finding_filter, store.suppressed_rules):
+    filter_note = _describe_filter(finding_filter, store.suppressed_rules)
+    if filter_note:
         print(filter_note)
 
     if os.path.isfile(target):
@@ -566,21 +601,44 @@ def run_check(
     _print_findings(title, findings)
     _print_suppressed(suppressed, finding_filter.include_suppressed)
 
-    if json_output is not None:
+    if output is not None or json_output is not None:
         view = report.SuppressionView(
             store=store, include_suppressed=finding_filter.include_suppressed
         )
         view.add_article(title, params, findings, suppressed)
-        run_info = json_report.RunInfo(
-            mode="check",
-            tool_version=__version__,
-            target=target,
-            source=source,
-            finding_filter=finding_filter,
-            suppressed_rules=store.suppressed_rules,
-        )
-        if not _write_json(json_output, {title: findings}, view, run_info):
-            return EXIT_ERROR
+        results = {title: findings}
+
+        if output is not None:
+            print(f"Writing report to '{os.path.abspath(output)}' ...")
+            try:
+                report.generate_html_report(
+                    results,
+                    output,
+                    filter_note=filter_note,
+                    suppressions=view,
+                    draft_title=title if source == "local_file" else None,
+                )
+            except OSError as e:
+                print(f"\nCould not write report to '{output}': {e.strerror or e}.")
+                return EXIT_ERROR
+
+        if json_output is not None:
+            run_info = json_report.RunInfo(
+                mode="check",
+                tool_version=__version__,
+                target=target,
+                source=source,
+                finding_filter=finding_filter,
+                suppressed_rules=store.suppressed_rules,
+            )
+            if not _write_json(json_output, results, view, run_info):
+                return EXIT_ERROR
+
+    if open_output and output is not None:
+        path = Path(output).resolve()
+        print(f"Opening report in your default browser: {path} ...")
+        webbrowser.open(path.as_uri())
+        print("Opened report.")
 
     return _findings_exit_code(
         rules.count_by_severity(findings), finding_filter.fail_on
@@ -800,29 +858,23 @@ def run_scan(
 
 def _scan_only_flags_given(args: argparse.Namespace) -> list[str]:
     """Names of the --scan-only flags given on the command line. Each is
-    detected by its argparse default (None or False), which is why
-    --output defaults to None rather than DEFAULT_REPORT_PATH. --check
-    never reads or writes the caches, so the cache flags count too."""
+    detected by its argparse default (None or False). --check never
+    reads or writes the caches, so the cache flags count too."""
     given = {
         "--limit": args.limit is not None,
-        "--output": args.output is not None,
         "--no-cache": args.no_cache,
         "--overwrite-cache": args.overwrite_cache,
-        "--open": args.open,
     }
     return [flag for flag, is_given in given.items() if is_given]
 
 
 def _warn_scan_only_flags(flags: list[str]) -> None:
-    """Warns on stderr that `flags` are ignored with --check, so e.g.
-    `--check ... --open` doesn't silently do nothing. Until --check can
-    write an HTML report itself, this is the only hint the user gets."""
+    """Warns on stderr that scan-only flags are ignored with --check."""
     if not flags:
         return
     print(
         f"Warning: ignoring {', '.join(flags)} (--scan only) -- --check "
-        "prints its findings to the console (use --json PATH to save them "
-        "to a file).",
+        "does not use the scan limit or caches.",
         file=sys.stderr,
     )
 
@@ -860,11 +912,10 @@ def main():
     )
     parser.add_argument(
         "--output",
-        # None, not DEFAULT_REPORT_PATH, so an explicit --output with
-        # --check can be detected and warned about.
+        # None distinguishes plain --check from a requested report.
         default=None,
-        help=f"Path for the HTML report when using --scan (default: "
-        f"{DEFAULT_REPORT_PATH})",
+        help=f"Path for the HTML report (default with --scan or --open: "
+        f"{DEFAULT_REPORT_PATH}; plain --check writes no HTML)",
     )
     parser.add_argument(
         "--no-cache",
@@ -887,7 +938,8 @@ def main():
         "--open",
         action="store_true",
         help="Open the generated HTML report in the default browser "
-        "after the scan finishes (--scan only)",
+        "after the check or scan finishes (writes report.html unless "
+        "--output is given)",
     )
     parser.add_argument(
         "--fail-on",
@@ -932,8 +984,8 @@ def main():
         help="Also save the results as machine-readable JSON, for scripts "
         "and CI (e.g. GitHub Actions). Give a file name, or '-' to print "
         "the JSON to the console instead (all other messages then go to "
-        "stderr). Without a file name, --scan saves it next to the HTML "
-        "report (e.g. report.json) and --check prints it",
+        "stderr). Without a file name, saves it next to the HTML report "
+        "(e.g. report.json) if one is written; otherwise prints it",
     )
     args = parser.parse_args()
     finding_filter = rules.FindingFilter(
@@ -959,16 +1011,25 @@ def main():
             "--overwrite-cache fetches everything fresh and saves it to the "
             "caches; use only one of them"
         )
-    output = args.output if args.output is not None else DEFAULT_REPORT_PATH
-    if scan and (output_error := _check_output_path(output)):
-        parser.error(f"--output: {output_error}")
+    output = args.output
+    if output is None and (scan or args.open):
+        output = DEFAULT_REPORT_PATH
+    if output is not None:
+        output_error = _check_output_path(output)
+        if not output_error and args.check:
+            output_error = _check_report_destination(output, args.check)
+        if output_error:
+            parser.error(f"--output: {output_error}")
 
     json_output = None
-    json_path = _json_destination(args.json, scan=scan, output=output)
+    json_path = _json_destination(args.json, output=output)
     if json_path == JSON_STDOUT:
         json_output = json_report.JsonOutput(stream=sys.stdout)
     elif json_path is not None:
-        if json_error := _check_json_path(json_path, scan=scan, output=output):
+        json_error = _check_json_path(json_path, output=output)
+        if not json_error and args.check:
+            json_error = _check_report_destination(json_path, args.check)
+        if json_error:
             parser.error(f"--json: {json_error}")
         json_output = json_report.JsonOutput(path=Path(json_path))
 
@@ -985,7 +1046,11 @@ def main():
             # usage error isn't preceded by a warning about other flags.
             _warn_scan_only_flags(_scan_only_flags_given(args))
             return run_check(
-                args.check, finding_filter=finding_filter, json_output=json_output
+                args.check,
+                finding_filter=finding_filter,
+                json_output=json_output,
+                output=output,
+                open_output=args.open,
             )
         return run_scan(
             limit=args.limit,

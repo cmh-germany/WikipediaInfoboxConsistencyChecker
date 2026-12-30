@@ -304,6 +304,8 @@ Check a single article or a local draft instead:
 python main.py --check "Usain Bolt"
 python main.py --check "https://de.wikipedia.org/wiki/Usain_Bolt"
 python main.py --check my_draft.wikitext
+python main.py --check my_draft.wikitext --output draft_report.html
+python main.py --check "Usain Bolt" --open
 ```
 
 The console first confirms which target is being checked (e.g.
@@ -314,16 +316,21 @@ with a note (see the Note column above) shows it inline as
 `(Note: ...)` after the message, since there's no separate column on
 the console.
 
-`--check` doesn't write an HTML report, so the flags that only make
-sense for a scan — `--limit`, `--output`, `--no-cache`,
-`--overwrite-cache` and `--open` — have no effect with it (`--check`
-never uses `cache.json` or `image_cache.json`: an article name or URL is
-always loaded fresh from Wikipedia). Instead
-of silently ignoring them, the console prints one warning naming them,
-e.g. `Warning: ignoring --output, --open (--scan only) -- --check prints
-its findings to the console (use --json PATH to save them to a file).`;
-the check itself runs, and ends with the same exit code, as without
-them. To keep a `--check` result in a file, use
+Plain `--check` writes no HTML file. Give `--output PATH` to save the same
+interactive HTML report as `--scan`, including severity filters and the
+suppression controls; add `--open` to open it in your default browser.
+With `--open` alone, the report is written to `report.html` in the working
+directory (replacing an existing report of that name, just like a scan).
+A local draft is identified by its file name and marked "(draft)", with
+no Wikipedia article link. The report is written even if findings cause
+exit code 1. Suppressions saved from an article's report work in later
+checks and scans of that article; draft suppressions match the draft's
+file name in later checks.
+
+The flags that only make sense for a scan — `--limit`, `--no-cache` and
+`--overwrite-cache` — have no effect with `--check`, which never uses the
+caches. The console prints one warning naming the ignored flags, and
+the check runs as usual. For machine-readable results, use
 [`--json PATH`](#machine-readable-json-output).
 
 The article-title form must match the spelling/capitalization of the
@@ -390,7 +397,7 @@ python main.py --scan --fail-on none                      # show everything, nev
 
 If you're not using the tool in an automated setup, you can ignore the
 exit code entirely — a `1` does **not** mean the tool crashed. The
-findings are still printed in full, and with `--scan` the HTML report
+findings are still printed in full, and any requested HTML report
 is still written (and opened with `--open`) before the run ends with `1`.
 When a run fails because of findings, it also prints a one-line
 explanation to stderr, e.g.
@@ -414,12 +421,14 @@ python main.py --scan --json                       # report.html + report.json n
 python main.py --scan --output athletes.html --json   # athletes.html + athletes.json
 python main.py --scan --json results/scan.json     # any other file name
 python main.py --check my_draft.wikitext --json    # prints the JSON instead of saving it
+python main.py --check my_draft.wikitext --output draft.html --json  # draft.html + draft.json
 python main.py --check "Usain Bolt" --json -       # "-" always means: print the JSON
 ```
 
-Without a file name, `--scan` saves the JSON next to the HTML report
-(same name, `.json` instead of `.html`), and `--check`, which has no
-report file, prints it. `-` prints it in either mode. Whenever the JSON
+Without a file name, `--json` saves the JSON next to the HTML report
+(same name, `.json` instead of `.html`) whenever the HTML report is written.
+This includes `--check` with `--output` or `--open`. Plain `--check --json`
+prints the JSON instead. `-` always prints it in either mode. Whenever the JSON
 is printed, every other message (progress, findings, the
 `Exiting with code 1` explanation) goes to stderr instead, so the
 output can be piped straight into another program. The exit code is the
@@ -534,7 +543,8 @@ anywhere.
 
 **From the HTML report** (the easiest way):
 
-1. Run a scan and open the report (`python main.py --scan --open`).
+1. Run a scan and open the report (`python main.py --scan --open`), or
+   open a single article/draft report (`python main.py --check my_draft.wikitext --open`).
 2. Tick the checkbox in the first column ("Suppress") of each false
    positive. A text box appears next to it; optionally type why, e.g.
    "Disqualification, see talk page". To switch a rule
@@ -966,11 +976,10 @@ documented there keeps working.
 * **`'...' doesn't name an article`** — the URL is on German Wikipedia
   but isn't an article link (e.g. the main page). Open the article itself
   and copy its address from the browser's address bar.
-* **`Warning: ignoring --open ... (--scan only)`**, and no report opens
-  or is written — `--open`, `--output`, `--limit`, `--no-cache` and
-  `--overwrite-cache` only work with `--scan`. `--check` prints its
-  findings to the console; to save them to a file, use
-  `--json PATH` (see
+* **`Warning: ignoring --limit ... (--scan only)`** — `--limit`,
+  `--no-cache` and `--overwrite-cache` only work with `--scan`. To save
+  a single check as an HTML report, use `--output PATH` or `--open`.
+  To save machine-readable results, use `--json PATH` (see
   [Machine-Readable JSON Output](#machine-readable-json-output)).
 * **The scan seems to hang** — a full `--scan` run fetches roughly 15,000
   articles at a deliberately throttled pace and can take several
