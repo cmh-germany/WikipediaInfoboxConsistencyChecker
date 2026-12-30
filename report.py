@@ -106,11 +106,24 @@ def _filter_checkbox_html(severity: str, color: str, count: int) -> str:
     return f'<label><input type="checkbox" value="{severity}" checked> {label}</label>'
 
 
+def _article_html(title: str, *, is_draft: bool = False) -> str:
+    """Draft files have no Wikipedia page, so label them without a link."""
+    label = html.escape(title)
+    if is_draft:
+        return f"{label} (draft)"
+    return (
+        f'<a href="{html.escape(article_url(title))}" '
+        f'target="_blank" rel="noopener">{label}</a>'
+    )
+
+
 def _finding_row_html(
     finding: Finding,
     title: str,
     view: SuppressionView,
     suppression: Suppression | None = None,
+    *,
+    is_draft: bool = False,
 ) -> str:
     """One finding as a table row, with its suppress checkbox: ticked
     (and tied to its store entry) if `suppression` covers it, otherwise
@@ -138,7 +151,7 @@ def _finding_row_html(
         rule_id=html.escape(finding.rule_id),
         rule_title=html.escape(finding.title),
         rule_sort=html.escape(finding.title.lower()),
-        url=html.escape(article_url(title)),
+        article_html=_article_html(title, is_draft=is_draft),
         title=html.escape(title),
         article_sort=html.escape(title.lower()),
         params_html=params_html,
@@ -188,6 +201,8 @@ def generate_html_report(
     n_scanned: int | None = None,
     filter_note: str | None = None,
     suppressions: SuppressionView | None = None,
+    *,
+    draft_title: str | None = None,
 ) -> None:
     """results: dict {article_title: list[Finding]} -- must include
     articles with an empty finding list too (not just the ones with
@@ -197,7 +212,9 @@ def generate_html_report(
     know the report is partial. `suppressions` holds the suppressed
     findings (listed in their own section, or marked in the main table
     with --include-suppressed) and what the page needs to save changes
-    to the suppressions file."""
+    to the suppressions file. `draft_title` names a local draft that
+    must be shown without a Wikipedia link; its raw title is retained
+    for suppression matching."""
     n_scanned = n_scanned if n_scanned is not None else len(results)
     view = suppressions or SuppressionView()
 
@@ -217,7 +234,10 @@ def generate_html_report(
     all_rows.sort(key=lambda row: SEVERITY_ORDER[row[0].severity])
     n_articles_with_findings = sum(1 for findings in results.values() if findings)
 
-    rows = [_finding_row_html(f, title, view, s) for f, title, s in all_rows]
+    rows = [
+        _finding_row_html(f, title, view, s, is_draft=title == draft_title)
+        for f, title, s in all_rows
+    ]
 
     suppressed_section = ""
     suppressed_note = ""
@@ -228,7 +248,7 @@ def generate_html_report(
         suppressed_section = _SUPPRESSED_SECTION_TEMPLATE.substitute(
             n_suppressed=len(view.suppressed),
             rows="\n".join(
-                _finding_row_html(f, title, view, s)
+                _finding_row_html(f, title, view, s, is_draft=title == draft_title)
                 for f, title, s in sorted(
                     suppressed_rows, key=lambda row: SEVERITY_ORDER[row[0].severity]
                 )
@@ -236,8 +256,7 @@ def generate_html_report(
         )
 
     scanned_items = "\n".join(
-        f'<li><a href="{html.escape(article_url(t))}" '
-        f'target="_blank" rel="noopener">{html.escape(t)}</a>'
+        f"<li>{_article_html(t, is_draft=t == draft_title)}"
         + (
             f' <span class="n-findings">({len(findings)} finding(s))</span>'
             if findings
