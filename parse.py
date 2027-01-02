@@ -327,6 +327,10 @@ _UNIT_RE = re.compile(
     r"|Yards?|yd|px)\b"
 )
 _FILE_LINK_PREFIXES = ("datei:", "file:", "bild:", "image:")
+# Country/historical flag template names on German Wikipedia (e.g. "CAN",
+# "DEU-1949"), matching rules._BARE_NATION_CODE_RE's uppercase convention
+# so mixed-case helper templates like {{Flagicon|...}} never match.
+_FLAG_TEMPLATE_RE = re.compile(r"^[A-Z]{2,4}(?:-\d{3,4})?$")
 # Templates whose text is a footnote or citation, not part of what the
 # entry shows inline (lowercased, see _normalize_template_name), plus
 # the {{0}} spacer, which only pads with invisible zeros.
@@ -355,6 +359,36 @@ def _is_hidden_template(name: Any) -> bool:
     return re.sub(r":\s+", ":", _normalize_template_name(name)) in _HIDDEN_TEMPLATES
 
 
+def _is_flag_only_call(node: Any) -> bool:
+    return (
+        node.has("1")
+        and _COMMENT_RE.sub("", str(node.get("1").value)).strip() == "#"
+        and _FLAG_TEMPLATE_RE.fullmatch(_COMMENT_RE.sub("", str(node.name)).strip())
+        is not None
+    )
+
+
+def _flag_template_link(node: Any) -> tuple[Any, Any] | None:
+    """(target, label) wikicode of a German Wikipedia flag-template link
+    ("{{CAN|Olympische Sommerspiele 1976|2=1976 Montreal}}", positional
+    or named "2="), else None. Skips calls with a non-empty "Ziel="
+    (which overrides 1/2 with an unlabelled link) and flag-only "#" calls."""
+    name = _COMMENT_RE.sub("", str(node.name)).strip()
+    if not _FLAG_TEMPLATE_RE.fullmatch(name):
+        return None
+    if node.has("Ziel") and _COMMENT_RE.sub("", str(node.get("Ziel").value)).strip():
+        return None
+    if not (node.has("1") and node.has("2")):
+        return None
+    target = node.get("1").value
+    label = node.get("2").value
+    target_text = _COMMENT_RE.sub("", str(target)).strip()
+    label_text = _COMMENT_RE.sub("", str(label)).strip()
+    if not target_text or target_text == "#" or not label_text:
+        return None
+    return target, label
+
+
 def _plain_text(code: Any) -> str:
     """Renders parsed wikitext down to the text a reader sees, for
     picking out a medal year or count. Tags and templates are replaced
@@ -363,9 +397,10 @@ def _plain_text(code: Any) -> str:
     refs, <sup> footnote markers, comments, tag attributes
     ('<span style="color:#808080">'), link targets, image links ("100px"),
     footnote/citation templates ("{{#tag:ref|... abgerufen 2015}}") and
-    the {{0}} spacer (see _HIDDEN_TEMPLATES). Other templates keep their
-    arguments' text, since some entries wrap the year in one
-    ("{{CAN|...|2=1976 Montreal}}")."""
+    the {{0}} spacer (see _HIDDEN_TEMPLATES). Labelled flag-template links
+    ("{{CAN|...|2=1976 Montreal}}", see _flag_template_link) keep only
+    their label, like wikilinks. Other templates keep their arguments'
+    text, since some entries wrap the year in one ("{{nowrap|...}}")."""
     parts: list[str] = []
     for node in code.nodes:
         match node:
@@ -384,8 +419,10 @@ def _plain_text(code: Any) -> str:
                 if not title.lower().startswith(_FILE_LINK_PREFIXES):
                     parts.append(_plain_text(node.text or node.title))
             case mwparserfromhell.nodes.Template():
-                if _is_hidden_template(node.name):
+                if _is_hidden_template(node.name) or _is_flag_only_call(node):
                     parts.append(" ")
+                elif (flag_link := _flag_template_link(node)) is not None:
+                    parts.append(f" {_plain_text(flag_link[1])} ")
                 else:
                     args = " ".join(_plain_text(p.value) for p in node.params)
                     parts.append(f" {args} ")
@@ -480,24 +517,30 @@ class MedalLinkMismatch:
     target_year: int
 
 
-def _visible_wikilinks(code: Any) -> Iterator[Any]:
-    """The wikilinks a reader sees in the running text, i.e. in the parts
-    _plain_text keeps: not those in footnotes, nor images (or links to a
-    file page), whose years say nothing about the event."""
+def _visible_links(code: Any) -> Iterator[tuple[Any, Any]]:
+    """The (target, label) links a reader sees in the running text, i.e.
+    in the parts _plain_text keeps: wikilinks (with label=None if
+    unlabelled) and labelled flag-template links, not those in footnotes
+    nor images (or links to a file page), whose years say nothing about
+    the event."""
     for node in code.nodes:
         match node:
             case mwparserfromhell.nodes.Wikilink():
                 title = str(node.title).strip().lstrip(":").lstrip()
                 if not title.lower().startswith(_FILE_LINK_PREFIXES):
-                    yield node
+                    yield node.title, node.text
             case mwparserfromhell.nodes.Tag():
                 tag = str(node.tag).strip().lower()
                 if tag not in ("ref", "sup") and node.contents:
-                    yield from _visible_wikilinks(node.contents)
+                    yield from _visible_links(node.contents)
             case mwparserfromhell.nodes.Template():
-                if not _is_hidden_template(node.name):
+                if _is_hidden_template(node.name) or _is_flag_only_call(node):
+                    continue
+                if (flag_link := _flag_template_link(node)) is not None:
+                    yield flag_link
+                else:
                     for param in node.params:
-                        yield from _visible_wikilinks(param.value)
+                        yield from _visible_links(param.value)
 
 
 def _is_year_span(text: str) -> bool:
@@ -542,11 +585,12 @@ def _is_postponed_event(target: str, shown_year: int) -> bool:
 
 
 def extract_medal_link_mismatches(value: str) -> list[MedalLinkMismatch]:
-    """The medal entries whose year/place link leads to another year than
-    the entry shows ("[[Leichtathletik-Europameisterschaften 1980|Prag
-    1978]]"). The shown year is the label's; if the label has none, it is
-    the one next to the link ("[[... 1980|Prag]] 1978"), but only if the
-    entry has no other link that year could belong to.
+    """The medal entries whose year/place link (wikilink or labelled flag
+    template such as "{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}")
+    leads to another year than the entry shows ("[[Leichtathletik-
+    Europameisterschaften 1980|Prag 1978]]"). The shown year is the label's;
+    if the label has none, it is the one next to the link ("[[... 1980|Prag]]
+    1978"), but only if the entry has no other link that year could belong to.
 
     Skips anything ambiguous rather than guess (see _only_year), and
     postponed events shown with the year they were held in
@@ -556,13 +600,13 @@ def extract_medal_link_mismatches(value: str) -> list[MedalLinkMismatch]:
     mismatches: list[MedalLinkMismatch] = []
     for entry in _iter_medal_entries(value):
         year_place = entry[1].value
-        links = list(_visible_wikilinks(year_place))
-        for link in links:
-            if not link.text:
+        links = list(_visible_links(year_place))
+        for target_code, label_code in links:
+            if not label_code:
                 continue
-            target = _plain_text(link.title).partition("#")[0].strip()
+            target = _plain_text(target_code).partition("#")[0].strip()
             target_year = _only_year(target)
-            shown_year = _only_year(_plain_text(link.text))
+            shown_year = _only_year(_plain_text(label_code))
             if shown_year is None and len(links) == 1:
                 shown_year = _only_year(_plain_text(year_place))
             if target_year is None or shown_year is None:
@@ -1119,6 +1163,10 @@ def _parse_date_unchecked(value: str) -> DateParts | None:
 
     text = value.strip()
 
+    if (leading := _leading_numeric_date(text)) is not None:
+        parts, rest = leading
+        return parts if is_plain_note(rest) else None
+
     m = _DATUM_TEMPLATE_RE.search(text)
     if m:
         inner = [p.strip() for p in m.group(1).split("|")]
@@ -1158,11 +1206,11 @@ def _parse_date_unchecked(value: str) -> DateParts | None:
 
 def parse_date(value: str) -> DateParts | None:
     """Tries to extract a DateParts tuple from an infobox date value
-    (free text, ISO date, or a {{DATUM|...}} template call), with or
-    without a day ("Juni 2021") or month ("2021"). Returns None if the
-    format isn't recognized or the date doesn't exist in the calendar
-    (e.g. "31. Februar 1995") -- that is not an error, it just means
-    "not evaluable" for date-based rules.
+    (free text, ISO date, numeric German date like "13.01.2017", or a
+    {{DATUM|...}} template call), with or without a day ("Juni 2021") or
+    month ("2021"). Returns None if the format isn't recognized or the
+    date doesn't exist in the calendar (e.g. "31. Februar 1995") -- that
+    is not an error, it just means "not evaluable" for date-based rules.
 
     Reads the visible text (plain_date_text), like every check of a
     date value, so a date in a <ref> or footnote template doesn't count
@@ -1180,8 +1228,9 @@ def _parse_plain_date(text: str) -> DateParts | None:
 
 
 _HTML_TAG_RE = re.compile(r"<[^<>]*>")
-# A numeric German date "13.01.2017" at the start of a value. parse_date
-# doesn't read it (yet), but its day and month can still be checked.
+# A numeric German date ("13.01.2017", "4. 1. 2023") at the start of a
+# value; followed by at most a plain note in parse_date, or any trailing
+# context in parse_leading_date.
 _NUMERIC_DATE_RE = re.compile(r"(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})(?!\d)")
 
 
@@ -1256,22 +1305,6 @@ def _leading_numeric_date(text: str) -> tuple[DateParts, str] | None:
     return DateParts(year, month, day), text[m.end() :].strip()
 
 
-def numeric_date(value: str, *, leading_only: bool = False) -> DateParts | None:
-    """The numeric date ("13.01.2017") of value, as written (no calendar
-    check), or None. It must be at the start of the visible text and
-    followed by nothing but a plain note ("13.01.2017, Halle", see
-    is_plain_note), so "1.1.1990 oder 2.2.1991" or "13.01.2017 ?
-    unbekannt" isn't mistaken for a plain date. With leading_only (for
-    nationalkader, rendered as "seit <value>"), anything after the date
-    is context and ignored, like parse_leading_date does."""
-    if (leading := _leading_numeric_date(plain_date_text(value))) is None:
-        return None
-    parts, rest = leading
-    if not leading_only and not is_plain_note(rest):
-        return None
-    return parts
-
-
 def _is_impossible(parts: DateParts | None) -> bool:
     if parts is None or parts.day is None:
         return False
@@ -1293,8 +1326,6 @@ def is_impossible_date(value: str, *, leading_only: bool = False) -> bool:
     text = plain_date_text(value)
     if not leading_only:
         return any(_is_impossible(parts) for parts in _written_full_dates(text))
-    if (leading := _leading_numeric_date(text)) is not None:
-        return _is_impossible(leading[0])
     return _is_impossible(_parse_date_unchecked(leading_date_text(text) or ""))
 
 
@@ -1307,8 +1338,8 @@ _ANY_NUMERIC_DATE_RE = re.compile(
 
 def _written_full_dates(text: str) -> Iterator[DateParts]:
     """Every full date (with a day) written in text, in any format
-    parse_date knows or numeric ("13.01.2017"), as written, without the
-    calendar check."""
+    parse_date knows (including numeric dates like "13.01.2017" anywhere
+    in text), as written, without the calendar check."""
     for m in _DATUM_TEMPLATE_RE.finditer(text):
         inner = [p.strip() for p in m.group(1).split("|")]
         nums = [p for p in inner if re.fullmatch(r"\d{1,4}", p)]
@@ -1354,6 +1385,7 @@ def leading_date_text(value: str) -> str | None:
         _GERMAN_DATE_RE,
         _MONTH_YEAR_RE,
         _LEADING_ISO_DATE_RE,
+        _NUMERIC_DATE_RE,
         _YEAR_ONLY_RE,
     ):
         if m := pattern.match(text):

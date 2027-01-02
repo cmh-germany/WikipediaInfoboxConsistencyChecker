@@ -31,7 +31,6 @@ from parse import (
     leading_date_text,
     medal_counts_by_category,
     medal_totals_by_category,
-    numeric_date,
     parse_date,
     parse_leading_date,
     plain_date_text,
@@ -597,15 +596,12 @@ def _is_decade(text: str, *, leading_only: bool) -> bool:
 
 def _is_deliberately_undated(value: str, *, leading_only: bool) -> bool:
     """Whether value is a date no rule reads but that is fine on purpose:
-    a valid numeric date ("13.01.2017", which parse_date doesn't support
-    yet), an approximate date ("um 1914") or a decade ("1990er"), each
-    optionally followed by a plain note ("13.01.2017, Halle").
+    an approximate date ("um 1914") or a decade ("1990er"), each
+    optionally followed by a plain note ("1990er Jahre (Halle)").
     Placeholders like "?" or "unbekannt" are not: they're reported, also
     after such a date. Matched on the visible text, so a trailing <ref>
     or <small> note doesn't hide the form; with leading_only
     (nationalkader) anything after the date is ignored."""
-    if numeric_date(value, leading_only=leading_only) is not None:
-        return True
     text = plain_date_text(value)
     return _is_decade(text, leading_only=leading_only) or _is_approximate_date(
         text, leading_only=leading_only

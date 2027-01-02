@@ -832,14 +832,14 @@ in a format the tool doesn't know yet. A value containing a date that
 doesn't exist (`31. Februar 1995`, `31.02.2017`, `2020-13-45 (Halle)`,
 `13.01.2017 (Stand 31. Februar 2017)`) is reported as `date_impossible`
 instead, even if another date in it can be read (`31.02.2017 (Stand 1.
-Mai 2017)`). Some forms are fine on purpose and not reported: an
-approximate date (`um 1914`, `ca.1990`, `Sommer 2012`, `nach 2010`, `vor
-2010`), a decade (`1990er`, `1990er Jahre`), and a valid numeric date
-(`13.01.2017`). Each may be followed by a note or punctuation
-(`13.01.2017.`, `13.01.2017, Halle`, `13.01.2017 (U20)`, `um 1914 (laut
-Quelle)`), but not by a second date or a placeholder (`1.1.1990 oder
-2.2.1991`, `13.01.2017 (Stand 2018)`, `Sommer 2012 oder 2013`, `1990er
-?`), which is reported. A note counts as a second date if it holds a
+Mai 2017)`). Some forms are fine on purpose and not reported even though no rule reads
+a date from them: an approximate date (`um 1914`, `ca.1990`, `Sommer
+2012`, `nach 2010`, `vor 2010`) or a decade (`1990er`, `1990er Jahre`).
+Each — like a numeric date (`13.01.2017.`, `13.01.2017, Halle`,
+`13.01.2017 (U20)`) — may be followed by a note or punctuation (`um 1914
+(laut Quelle)`), but not by a second date or a placeholder (`1.1.1990
+oder 2.2.1991`, `13.01.2017 (Stand 2018)`, `Sommer 2012 oder 2013`,
+`1990er ?`), which is reported as `date_unparseable`. A note counts as a second date if it holds a
 year from 1800 to 2099 that isn't a distance, or a day and month; other
 numbers (`10:00 Uhr`, `Seite 123`, `800 m`) are fine. An approximate date
 may also be a span (`um 1914–1918`) or a decade (`ca. 1990er Jahre`), and its note, if in parentheses, may name
@@ -1043,19 +1043,21 @@ documented there keeps working.
 ## Known Limitations
 
 * Date recognition covers ISO dates (`YYYY-MM-DD`), German free-text dates
-  including Austrian spellings (`12. März 1995`, `23. Jänner 1915`), month
+  including Austrian spellings (`12. März 1995`, `23. Jänner 1915`),
+  numeric German dates (`13.01.2017`, `4. 1. 2023`), month
   and year without a day (`Juni 2021`, `Ende Februar 2025`, read as the
   whole month), and plain years, also narrowed down (`Ende 2019`, read as
-  the whole year) or as wikilinks (`[[12. März]] [[1995]]`). A month and
-  year, a plain year and an ISO date with trailing text (`2020-05-12
-  (Halle)`) only count at the start of the value. Numeric dates
-  (`13.01.2017`), approximate dates (`um 1914`, `Sommer 2012`, `nach
-  2010`), decades (`1990er`), abbreviated month names (`Jan. 2015`) and more exotic
-  `{{DATUM|...}}` calls are not recognized -- in that case the affected
-  rules are skipped for that article (no false positive, but also no
-  check performed). Valid numeric dates, approximate dates and decades
-  are not reported as `date_unparseable` either, since they are fine on purpose; other
-  unrecognized values, placeholders like `?` included, are. Dates that
+  the whole year) or as wikilinks (`[[12. März]] [[1995]]`). A numeric
+  date (at the start of the value with at most a plain note, or any
+  trailing context in `nationalkader`), a month and year, a plain year
+  and an ISO date with trailing text (`2020-05-12 (Halle)`) only count
+  at the start of the value. Approximate dates (`um 1914`, `Sommer 2012`,
+  `nach 2010`), decades (`1990er`), abbreviated month names (`Jan. 2015`)
+  and more exotic `{{DATUM|...}}` calls are not recognized -- in that case
+  the affected rules are skipped for that article (no false positive, but
+  also no check performed). Approximate dates and decades
+  are not reported as `date_unparseable` either, since they are fine on
+  purpose; other unrecognized values, placeholders like `?` included, are. Dates that
   don't exist in the calendar, such as `2020-13-45`, `31. Februar 1995`,
   `29. Februar 2023` or `31.02.2017`, are not read as a (bogus) date but
   reported as `date_impossible`. Dates are read from the visible text
@@ -1134,10 +1136,11 @@ documented there keeps working.
   `medal_year_in_future` instead. Since the first plausible
   year wins, a typo followed by another number from 1800 to 2099 in the
   same entry (`2105 Peking, 1900 ...`) isn't reported, and that later
-  number is used as the year. Template arguments are read as text even
-  if the template doesn't display them (e.g. the link target in
-  `{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}`), so a year
-  there can be picked up. The same applies to `Medaillenspiegel` totals:
+  number is used as the year. Labelled flag-template links
+  (`{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}`) read only
+  their shown label (`2=`), like wikilinks. Other templates' arguments
+  are still read as text even if the template doesn't display them, so a
+  year there can be picked up. The same applies to `Medaillenspiegel` totals:
   a formatting template's color or sort-key argument comes before the
   number (`{{Farbe|grau|3}}`), so such a total is reported as
   `medal_total_not_a_number`, or that argument is read as the count
@@ -1152,9 +1155,11 @@ documented there keeps working.
   years or a season (`2004/05`, `2004–2005`) on either side. Footnotes,
   comments and image links are ignored, and so is a section anchor in the
   target, since its year needn't be the event's (`[[Universiade#Vorläufer-Veranstaltungen
-  vor 1959|Paris 1957]]`). Links made by a flag template
-  (`{{CAN|Olympische Sommerspiele 1976|2=1976 Montreal}}`) aren't
-  checked, and neither is whether the place fits the event. For
+  vor 1959|Paris 1957]]`). Labelled links made by a flag template
+  (`{{CAN|Olympische Sommerspiele 1976|2=1976 Montreal}}`, positional or
+  `2=`, excluding `Ziel=` and flag-only `#` calls) are checked the same
+  way as wikilinks, while whether the place fits the event still isn't
+  checked. For
   events known to have been postponed, both the official year and the one
   they were held in are accepted: the Olympic and Paralympic Games of 2020
   (`Tokio 2020` or `Tokio 2021`), the U.S. Olympic Trials of 2020 (held in
