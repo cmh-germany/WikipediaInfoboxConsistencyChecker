@@ -299,6 +299,24 @@ def test_death_date_before_birth_date_is_flagged():
     assert "death_date_before_birth_date" in finding_ids(check(params))
 
 
+@pytest.mark.parametrize(
+    ("params", "expected_rule_id"),
+    [
+        (
+            {"geburtstag": "15.05.1990", "sterbedatum": "10.03.1985"},
+            "death_date_before_birth_date",
+        ),
+        (
+            {"geburtstag": "15.05.1990", "nationalkader": "01.05.1985 {{GER}}"},
+            "national_squad_before_birth",
+        ),
+        ({"karriereende": "03.08.2026"}, "career_end_in_future"),
+    ],
+)
+def test_numeric_dates_in_other_date_fields_are_checked(params, expected_rule_id):
+    assert finding_ids(check(params)) == {expected_rule_id}
+
+
 def test_birth_date_in_future_is_flagged():
     params = {"geburtstag": "2099-01-01"}
     assert "birth_date_in_future" in finding_ids(check(params))
@@ -566,6 +584,7 @@ def test_date_impossible_leading_nationalkader_date_is_flagged():
         ("karriereende", "Mitte 2015"),
         ("nationalkader", "Ende 2010"),
         ("karriereende", "ca.1990"),
+        ("karriereende", "ca. 13.01.2017"),
         ("karriereende", "Sommer 2012"),
         ("karriereende", "Frühjahr 2012"),
         ("karriereende", "Herbst 2012 <small>(Halle)</small>"),
@@ -670,10 +689,14 @@ def test_date_values_legitimate_forms_no_finding(field_name, value):
         # Review 6 of #140: a year or day-and-month still makes a note a
         # second date.
         ("update", "13.01.2017 (Stand 2018)"),
+        ("update", "13.01.2017 (Stand 1. Mai 2018)"),
+        ("update", "13.01.2017 (Stand {{DATUM|1|5|2018}})"),
         ("update", "13.01.2017 (Stand 2.3.)"),
         # Review 7 of #140: still reported after a decade with a prefix.
         ("karriereende", "ca. 1990er ?"),
         ("karriereende", "um 1990er oder 2005"),
+        # Maintainer decision: numeric date with {{Alter|...}} stays flagged.
+        ("geburtstag", "16.12.1990 ({{Alter|1990|12|16}} Jahre)"),
     ],
 )
 def test_date_unparseable_near_miss_of_legitimate_form_is_flagged(field_name, value):
@@ -2454,6 +2477,46 @@ def test_medal_links_real_bolt_match_no_finding(bolt_params):
     assert "medal_link_year_mismatch" not in finding_ids(check(bolt_params))
 
 
+def test_medal_link_year_mismatch_flag_template_is_flagged():
+    params = {
+        "medaillen": (
+            "{{Medaillen Sommersport|Wo=Olympische Spiele|Silber"
+            "|{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}|4 × 100 m}}"
+        )
+    }
+    findings = check(params)
+    assert finding_ids(findings) == {"medal_link_year_mismatch"}
+    finding = finding_by_id(findings, "medal_link_year_mismatch")
+    assert finding.severity == "medium"
+    assert finding.params == ["medaillen"]
+    assert finding.message == (
+        "Medal entry 'Silber | 1977 Montreal | 4 × 100 m' shows 1977 but "
+        "links to 'Olympische Sommerspiele 1976' (1976)."
+    )
+
+
+@pytest.mark.parametrize(
+    "medaillen",
+    [
+        # real: Inge Helten
+        (
+            "{{Medaillen Sommersport|Wo=Olympische Spiele|Silber"
+            "|{{CAN|Olympische Sommerspiele 1976|2=1976 Montreal}}|4 × 100 m}}"
+        ),
+        # real: Ute Hedicke
+        (
+            "{{Medaillen Sommersport|Wo=Deutsche Hallenmeisterschaften|Gold"
+            "|{{DEU|Deutsche Leichtathletik-Hallenmeisterschaften 1976"
+            "|2=1976 Dortmund}}|Weitsprung}}"
+        ),
+    ],
+)
+def test_medal_link_flag_template_matching_real_entries_no_finding(medaillen):
+    assert "medal_link_year_mismatch" not in finding_ids(
+        check({"medaillen": medaillen})
+    )
+
+
 @pytest.mark.parametrize(
     "tail,expected",
     [
@@ -2925,6 +2988,33 @@ def test_image_missing_skipped_without_lookup_result(image_exists):
 def test_outdated_update_while_active_is_flagged():
     params = {"status": "a", "update": "2015-01-01"}
     assert "update_outdated" in finding_ids(check(params))
+
+
+def test_outdated_numeric_update_while_active_is_flagged():
+    # real: Yusneysi Santiusti
+    assert finding_ids(check({"status": "a", "update": "13.01.2017"})) == {
+        "update_outdated"
+    }
+
+
+def test_outdated_numeric_update_while_inactive_no_finding():
+    assert check({"status": "z", "update": "13.01.2017"}) == []
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        "18.03.2025",  # real: Gerhard Hartmann (Leichtathlet)
+        "04.01.2023",  # real: Jana Hartmann
+        "02.08.2026",  # tomorrow: tolerated as time-zone slack
+    ],
+)
+def test_recent_numeric_update_while_active_no_finding(update):
+    assert check({"status": "a", "update": update}) == []
+
+
+def test_numeric_update_date_in_future_is_flagged():
+    assert finding_ids(check({"update": "03.08.2026"})) == {"update_date_in_future"}
 
 
 @pytest.mark.parametrize(

@@ -371,6 +371,16 @@ def test_extract_medal_years_takes_only_first_year_per_entry():
     assert parse.extract_medal_years(value) == [2008]
 
 
+def test_extract_medal_years_flag_template_reads_shown_label():
+    # Labelled flag templates hide parameter 1 as the link target, so
+    # the visible year in 2= counts rather than the target's year.
+    value = (
+        "{{Medaillen Sommersport|Gold|"
+        "{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}|100 m}}"
+    )
+    assert parse.extract_medal_years(value) == [1977]
+
+
 def test_extract_medal_years_empty_value():
     assert parse.extract_medal_years("") == []
 
@@ -605,6 +615,32 @@ def test_extract_medal_years_huge_digit_param_name_does_not_crash():
             2018,
         ),
         ("[[U.S. Olympic Trials 2016 (Leichtathletik)|Eugene 2021]]", 2021, 2016),
+        # Labelled flag-template links (named 2=, positional 2, anchor,
+        # historical code, adjacent year, wrapped in template/tag).
+        ("{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}", 1977, 1976),
+        ("{{CAN|Olympische Sommerspiele 1976|1977 Montreal}}", 1977, 1976),
+        (
+            "{{CAN|Olympische Sommerspiele 1976#Leichtathletik|2=1977 Montreal}}",
+            1977,
+            1976,
+        ),
+        (
+            "{{DEU-1949|Deutsche Leichtathletik-Hallenmeisterschaften 1976"
+            "|2=1977 Dortmund}}",
+            1977,
+            1976,
+        ),
+        ("{{CAN|Olympische Sommerspiele 1976|2=Montreal}} 1977", 1977, 1976),
+        (
+            "{{nowrap|{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}}}",
+            1977,
+            1976,
+        ),
+        (
+            "<small>{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}</small>",
+            1977,
+            1976,
+        ),
     ],
 )
 def test_medal_link_mismatch_is_extracted(year_place, shown_year, target_year):
@@ -667,11 +703,51 @@ def test_medal_link_mismatch_is_extracted(year_place, shown_year, target_year):
         "[[Olympische Sommerspiele 1996|Atlanta]]<ref>abgerufen 2015</ref>",
         "[[Datei:Siegerehrung 1996.jpg|Sydney 2000]]",
         "[[:Datei:Siegerehrung 1996.jpg|Sydney 2000]]",
+        # Matching real flag-template links.
+        # real: Inge Helten
+        "{{CAN|Olympische Sommerspiele 1976|2=1976 Montreal}}",
+        # real: Ute Hedicke
+        "{{DEU|Deutsche Leichtathletik-Hallenmeisterschaften 1976|2=1976 Dortmund}}",
+        # Postponed event and anchor-only year in flag-template links.
+        "{{CAN|Olympische Sommerspiele 2020|2=2021 Tokio}}",
+        "{{CAN|Universiade#Vorläufer-Veranstaltungen vor 1959|2=1957 Paris}}",
+        # Flag-template calls that don't form a labelled link.
+        "{{CAN|Olympische Sommerspiele 1976}} 1977",
+        "{{CAN|#|2=1977 Montreal}}",
+        "{{CAN|Ziel=Olympische Sommerspiele 1976|2=1977 Montreal}}",
+        "{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal"
+        "|Ziel=Olympische Sommerspiele 1976}}",
+        # Mixed-case helper template isn't a country flag template.
+        "{{Flagicon|Olympische Sommerspiele 1976|1977 Montreal}}",
+        # Flag-template links inside footnotes are ignored.
+        "Montreal 1976<ref>{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}</ref>",
+        "Montreal 1976{{FN|{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}}}",
+        # Flag-only arguments supply neither visible years nor links.
+        "{{CAN|Olympische Sommerspiele 1976|2=Montreal}} {{USA|#|2=1977}}",
+        "{{USA|#|2=[[Weltcup 1976|1977]]}}",
+        # Two links where the adjacent year belongs to the other link.
+        "{{CAN|Olympische Sommerspiele 1976|2=Montreal}}, [[Weltcup 1977|1977]]",
+        "{{CAN|Olympische Sommerspiele 1976|2=Montreal}}, {{USA|Weltcup 1977|2=1977}}",
     ],
 )
 def test_medal_link_without_clear_mismatch_is_not_extracted(year_place):
     value = f"{{{{Medaillen Sommersport|Gold|{year_place}|100 m}}}}"
     assert parse.extract_medal_link_mismatches(value) == []
+
+
+def test_medal_link_mismatch_flag_template_entry_text():
+    value = (
+        "{{Medaillen Sommersport|Silber"
+        "|{{CAN|Olympische Sommerspiele 1976|2=1977 Montreal}}|4 × 100 m}}"
+    )
+    assert parse.extract_medal_link_mismatches(value) == [
+        parse.MedalLinkMismatch(
+            entry="Silber | 1977 Montreal | 4 × 100 m",
+            shown_year=1977,
+            target="Olympische Sommerspiele 1976",
+            target_year=1976,
+        )
+    ]
 
 
 def test_medal_link_mismatch_in_list_of_years():
@@ -1329,64 +1405,72 @@ def test_is_impossible_date_false_otherwise(value):
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("13.01.2017", DateParts(2017, 1, 13)),
+        ("13.01.2017", DateParts(2017, 1, 13)),  # real: Yusneysi Santiusti
+        ("04.01.2023", DateParts(2023, 1, 4)),  # real: Jana Hartmann
         ("4. 1. 2023", DateParts(2023, 1, 4)),
+        ("29.02.2024", DateParts(2024, 2, 29)),
         ("13.01.2017<ref>x</ref>", DateParts(2017, 1, 13)),
         ("13.01.2017 <small>(Stand)</small>", DateParts(2017, 1, 13)),
-        # As written, without the calendar check.
-        ("31.02.2017", DateParts(2017, 2, 31)),
+        ("13.01.2017&#160;(Stand)", DateParts(2017, 1, 13)),
+        ("[[13.01.2017]]", DateParts(2017, 1, 13)),
+        ("[[13.01.]] [[2017]]", DateParts(2017, 1, 13)),
+        ("13.01.2017 [Stand]", DateParts(2017, 1, 13)),
+        ("13.01.2017 ()", DateParts(2017, 1, 13)),
+        ("13.01.2017.", DateParts(2017, 1, 13)),
+        ("13.01.2017, Halle", DateParts(2017, 1, 13)),
+        ("13.01.2017 Stand", DateParts(2017, 1, 13)),
+        ("13.01.2017 (Stand) (Halle)", DateParts(2017, 1, 13)),
     ],
 )
-def test_numeric_date_reads_leading_numeric_date(value, expected):
-    assert parse.numeric_date(value) == expected
-    # parse_date deliberately doesn't read numeric dates (yet).
-    assert parse.parse_date(value) is None
+def test_parse_date_numeric_german_date(value, expected):
+    assert parse.parse_date(value) == expected
 
 
 @pytest.mark.parametrize(
     "value",
     [
-        "",
-        "2017",
         "Stand: 13.01.2017",
         "13.01.20171",
-        # More than one plain date (review of #137).
+        # More than a plain note after a numeric date stays unparseable.
         "13.01.2017 ? unbekannt",
         "1.1.1990 oder 2.2.1991",
         "13.01.2017 (Stand 2018)",
         "13.01.2017 (unbekannt)",
         "13.01.2017 (k. A.)",
         "13.01.2017 ?",
+        "13.01.2017 -",
+        # Maintainer decision: trailing {{Alter|...}} after numeric date stays flagged.
+        "16.12.1990 ({{Alter|1990|12|16}} Jahre)",
+        # Impossible calendar dates return None.
+        "31.02.2017",
+        "29.02.2023",
+        "29.02.1900",
     ],
 )
-def test_numeric_date_none_without_plain_numeric_date(value):
-    assert parse.numeric_date(value) is None
+def test_parse_date_numeric_invalid_or_ambiguous_returns_none(value):
+    assert parse.parse_date(value) is None
 
 
 @pytest.mark.parametrize(
-    "value",
+    ("value", "expected"),
     [
-        "13.01.2017 [Stand]",
-        "13.01.2017 ()",
-        # Review of #140: trailing punctuation and short notes.
-        "13.01.2017.",
-        "13.01.2017, Halle",
-        "13.01.2017 Stand",
-        "13.01.2017 (Stand) (Halle)",
+        ("01.05.2010 {{GER}}", DateParts(2010, 5, 1)),
+        ("01.05.2010 (bis 2014 {{GER}})", DateParts(2010, 5, 1)),
+        ("13.01.2017 (ab 2018 für GER)", DateParts(2017, 1, 13)),
+        ("13.01.2017 ?", DateParts(2017, 1, 13)),
     ],
 )
-def test_numeric_date_allows_a_plain_note(value):
-    assert parse.numeric_date(value) == DateParts(2017, 1, 13)
+def test_parse_leading_date_numeric_ignores_trailing_context(value, expected):
+    # nationalkader: everything after the leading date is context.
+    assert parse.parse_leading_date(value) == expected
 
 
 @pytest.mark.parametrize(
     "value",
     ["01.05.2010 (bis 2014 {{GER}})", "13.01.2017 (ab 2018 für GER)", "13.01.2017 ?"],
 )
-def test_numeric_date_leading_only_ignores_the_rest(value):
-    # nationalkader: everything after the leading date is context.
-    assert parse.numeric_date(value, leading_only=True) is not None
-    assert parse.numeric_date(value) is None
+def test_parse_date_numeric_rejects_non_plain_trailing_context(value):
+    assert parse.parse_date(value) is None
 
 
 @pytest.mark.parametrize(
@@ -1653,7 +1737,15 @@ def test_parse_date_29_february_outside_leap_century_returns_none():
 
 
 @pytest.mark.parametrize(
-    "value", ["31. Februar 1995 (Halle)", "2020-13-45", "{{DATUM|31|2|1995}} bis 2010"]
+    "value",
+    [
+        "31. Februar 1995 (Halle)",
+        "2020-13-45",
+        "{{DATUM|31|2|1995}} bis 2010",
+        "31.02.2017 (Halle)",
+        "29.02.2023 {{GER}}",
+        "29.02.1900",
+    ],
 )
 def test_parse_leading_date_impossible_calendar_date_returns_none(value):
     assert parse.parse_leading_date(value) is None
@@ -1850,6 +1942,10 @@ def test_latest_career_end_year(value, expected):
         # The later of two ends keeps its own precision.
         ("2004 (Halle), Mai 2006 (Freiluft)", (date(2006, 5, 1), date(2006, 5, 31))),
         ("Mai 2006 (Freiluft), 2004 (Halle)", (date(2006, 5, 1), date(2006, 5, 31))),
+        (
+            "13.01.2017 (Halle), 20.06.2018 (Freiluft)",
+            (date(2018, 6, 20), date(2018, 6, 20)),
+        ),
         (
             "2004 (Comeback 2008, endgültig 2012)",
             (date(2012, 1, 1), date(2012, 12, 31)),
